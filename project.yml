@@ -1,0 +1,28 @@
+
+name: StarshitMusic
+
+options:
+  bundleIdPrefix: com.awmireshun
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  StarshitMusic:
+    type: application
+    platform: iOS
+
+    sources:
+      - path: StemSplitter
+        excludes:
+          - "**/.DS_Store"
+
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.awmireshun.starshitmusic
+        PRODUCT_NAME: StarshitMusic
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_KEY_CFBundleDisplayName: Starshit Music
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "برای ضبط صدا در استودیو، دسترسی به میکروفون لازم است."
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
