@@ -1,0 +1,320 @@
+
+import SwiftUI
+import UniformTypeIdentifiers
+import UIKit
+
+@MainActor
+final class AppViewModel: ObservableObject {
+
+    enum Phase {
+        case idle
+        case working(Double)
+        case ready
+        case failed(String)
+    }
+
+    @Published var phase: Phase = .idle
+    @Published var lastProject: Project?
+
+    let studio = StudioViewModel()
+
+    private var songTitle = ""
+    private var isSeparating = false
+
+    init() {
+        lastProject = ProjectStore.shared.lastProject()
+    }
+
+    var isReady: Bool {
+        if case .ready = phase { return true }
+        return false
+    }
+
+    func openLast() {
+        guard !isSeparating,
+              let project = lastProject else { return }
+
+        do {
+            try studio.open(project)
+            phase = .ready
+        } catch {
+            phase = .failed(error.localizedDescription)
+        }
+    }
+
+    func newSong() {
+        guard !isSeparating else { return }
+
+        Task { @MainActor in
+            await studio.stopEverything()
+            lastProject = ProjectStore.shared.lastProject()
+            phase = .idle
+        }
+    }
+
+    func handlePicked(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            phase = .failed(error.localizedDescription)
+
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            start(url)
+        }
+    }
+
+    // MARK: - Start
+
+    private func start(_ picked: URL) {
+        guard !isSeparating else { return }
+
+        isSeparating = true
+        phase = .working(0)
+
+        let accessed = picked.startAccessingSecurityScopedResource()
+
+        songTitle = picked.deletingPathExtension().lastPathComponent
+
+        Task { @MainActor in
+            await studio.stopEverything()
+            beginSeparation(
+                picked,
+                accessAlreadyStarted: accessed
+            )
+        }
+    }
+
+    // MARK: - Separation
+
+    private func beginSeparation(
+        _ picked: URL,
+        accessAlreadyStarted accessed: Bool
+    ) {
+        phase = .working(0)
+
+        UIApplication.shared.isIdleTimerDisabled = true
+
+        let work = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+
+            defer {
+                if accessed {
+                    picked.stopAccessingSecurityScopedResource()
+                }
+
+                try? FileManager.default.removeItem(at: work)
+            }
+
+            do {
+                try FileManager.default.createDirectory(
+                    at: work,
+                    withIntermediateDirectories: true
+                )
+
+                let fileExtension = picked.pathExtension.isEmpty
+                    ? "audio"
+                    : picked.pathExtension
+
+                let local = work.appendingPathComponent(
+                    "input.\(fileExtension)"
+                )
+
+                try FileManager.default.copyItem(
+                    at: picked,
+                    to: local
+                )
+
+                let separator = Separator()
+
+                let urls = try await separator.separate(
+                    inputURL: local,
+                    outputDir: work
+                ) { progress in
+
+                    Task { @MainActor in
+                        self?.updateProgress(progress)
+                    }
+                }
+
+                try? FileManager.default.removeItem(at: local)
+
+                await self?.finish(urls)
+
+            } catch {
+                await self?.fail(error)
+            }
+        }
+    }
+
+    // MARK: - Progress
+
+    private func updateProgress(_ progress: Double) {
+        guard isSeparating else { return }
+
+        let safeProgress = min(max(progress, 0), 1)
+        phase = .working(safeProgress)
+    }
+
+    // MARK: - Finish
+
+    private func finish(_ urls: [Stem: URL]) {
+        UIApplication.shared.isIdleTimerDisabled = false
+
+        do {
+            try studio.createProject(
+                name: songTitle,
+                stemURLs: urls
+            )
+
+            lastProject = ProjectStore.shared.lastProject()
+            phase = .ready
+
+        } catch {
+            phase = .failed(error.localizedDescription)
+        }
+
+        isSeparating = false
+    }
+
+    // MARK: - Error
+
+    private func fail(_ error: Error) {
+        UIApplication.shared.isIdleTimerDisabled = false
+
+        phase = .failed(error.localizedDescription)
+        isSeparating = false
+    }
+}
+
+// MARK: - Main View
+
+struct ContentView: View {
+
+    @StateObject private var vm = AppViewModel()
+    @State private var showPicker = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+
+                    if !vm.isReady {
+                        Image("Logo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 240)
+                            .blendMode(.screen)
+                    }
+
+                    switch vm.phase {
+
+                    case .idle:
+                        pickerCard(
+                            message: "یه آهنگ انتخاب کن تا روی همین گوشی به لایه‌هاش جدا بشه. هیچ چیزی آپلود نمیشه."
+                        )
+
+                    case .working(let progress):
+                        workingCard(progress)
+
+                    case .ready:
+                        StudioView(
+                            studio: vm.studio,
+                            engine: vm.studio.engine
+                        )
+
+                        Button("آهنگ جدید") {
+                            vm.newSong()
+                            showPicker = true
+                        }
+                        .buttonStyle(.bordered)
+
+                    case .failed(let message):
+                        pickerCard(
+                            message: message,
+                            isError: true
+                        )
+                    }
+                }
+                .padding()
+            }
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle("Starshit Music")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .fileImporter(
+                isPresented: $showPicker,
+                allowedContentTypes: [.audio],
+                allowsMultipleSelection: false
+            ) {
+                vm.handlePicked($0)
+            }
+        }
+    }
+
+    // MARK: - Picker Card
+
+    private func pickerCard(
+        message: String,
+        isError: Bool = false
+    ) -> some View {
+
+        VStack(spacing: 14) {
+
+            Text(message)
+                .foregroundStyle(
+                    isError ? Color.red : Color.secondary
+                )
+                .multilineTextAlignment(.center)
+
+            Button {
+                showPicker = true
+            } label: {
+                Label(
+                    "انتخاب آهنگ",
+                    systemImage: "music.note.list"
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+
+            if let last = vm.lastProject {
+
+                Button {
+                    vm.openLast()
+                } label: {
+                    Label(
+                        "ادامه پروژه: \(last.name)",
+                        systemImage: "folder"
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+            }
+        }
+        .padding()
+        .studioCard()
+    }
+
+    // MARK: - Working Card
+
+    private func workingCard(_ progress: Double) -> some View {
+
+        VStack(spacing: 12) {
+
+            ProgressView(value: progress)
+
+            Text("در حال جداسازی… \(Int(progress * 100))٪")
+
+            Text("روی گوشی پردازش میشه و چند دقیقه طول می‌کشه. اپ رو باز و صفحه رو روشن نگه دار.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding()
+        .studioCard()
+    }
+}
