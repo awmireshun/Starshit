@@ -404,8 +404,9 @@ final class StudioViewModel: ObservableObject {
     /// Removes the track from the project. Its audio files stay on disk.
     func deleteTrack(_ id: UUID) {
         guard !engine.isRecording,
-              !engine.isStartingRecording else {
-            errorMessage = "تا وقتی ضبط در جریانه نمی‌شه تراک حذف کرد."
+              !engine.isStartingRecording,
+              !engine.isFinalizingRecording else {
+            errorMessage = "تا وقتی ضبط یا ذخیره‌سازی ضبط در جریانه نمی‌شه تراک حذف کرد."
             return
         }
 
