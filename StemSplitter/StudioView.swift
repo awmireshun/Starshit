@@ -34,6 +34,37 @@ struct StudioView: View {
                     engine.isFinalizingRecording
                 )
 
+                if studio.isExportingMixdown {
+                    HStack {
+                        ProgressView()
+                        Text("در حال ساخت فایل میکس...")
+                            .font(.footnote)
+                    }
+                    .frame(maxWidth: .infinity)
+                } else {
+                    Button {
+                        studio.exportMixdown()
+                    } label: {
+                        Label("خروجی میکس کامل", systemImage: "waveform")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(
+                        engine.isRecording ||
+                        engine.isStartingRecording ||
+                        engine.isFinalizingRecording ||
+                        project.tracks.isEmpty
+                    )
+                }
+
+                if let mixdownURL = studio.mixdownURL {
+                    ShareLink(item: mixdownURL) {
+                        Label("اشتراک‌گذاری فایل میکس نهایی", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+
                 transportCard(project)
 
                 if engine.isRecording {
