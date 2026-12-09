@@ -75,9 +75,9 @@ final class StudioViewModel: ObservableObject {
         loadPeaks()
     }
 
-    func stopEverything() {
+    func stopEverything() async {
         if engine.isRecording,
-           let take = engine.stopRecording() {
+           let take = await engine.stopRecording() {
             add(take: take)
         }
 
@@ -104,7 +104,7 @@ final class StudioViewModel: ObservableObject {
         Task {
             do {
                 if engine.isRecording {
-                    if let take = engine.stopRecording() {
+                    if let take = await engine.stopRecording() {
                         add(take: take)
                     }
                 } else {
@@ -288,8 +288,12 @@ final class StudioViewModel: ObservableObject {
             let id = asset.id
 
             Task.detached(priority: .utility) { [weak self] in
-                let result = WaveformPeaks.compute(url: url)
-                await self?.setPeaks(id, result)
+                do {
+                    let result = try WaveformPeaks.compute(url: url)
+                    await self?.setPeaks(id, result)
+                } catch {
+                    await self?.setWaveformError(error.localizedDescription)
+                }
             }
         }
     }
@@ -299,5 +303,9 @@ final class StudioViewModel: ObservableObject {
         _ values: [Float]
     ) {
         peaks[id] = values
+    }
+
+    private func setWaveformError(_ message: String) {
+        errorMessage = "محاسبه شکل موج ناموفق بود: \(message)"
     }
 }
