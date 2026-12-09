@@ -347,6 +347,60 @@ final class StudioViewModel: ObservableObject {
         errorMessage = nil
     }
 
+    /// Duplicates a clip immediately after its current timeline position.
+    func duplicateClip(trackID: UUID, clipID: UUID) {
+        guard !engine.isRecording,
+              !engine.isStartingRecording,
+              !engine.isFinalizingRecording,
+              !engine.isPlaying else {
+            errorMessage = "برای تکثیر کلیپ، پخش و ضبط را متوقف کن."
+            return
+        }
+        guard var current = project,
+              let trackIndex = current.tracks.firstIndex(where: { $0.id == trackID }),
+              let clipIndex = current.tracks[trackIndex].clips.firstIndex(where: { $0.id == clipID }) else {
+            errorMessage = "کلیپ موردنظر پیدا نشد."
+            return
+        }
+
+        let original = current.tracks[trackIndex].clips[clipIndex]
+        guard original.startFrame >= 0,
+              original.lengthFrames > 0,
+              original.startFrame <= Int64.max - original.lengthFrames else {
+            errorMessage = "محدوده کلیپ برای تکثیر معتبر نیست."
+            return
+        }
+
+        var duplicate = original
+        duplicate.id = UUID()
+        duplicate.startFrame = original.startFrame + original.lengthFrames
+        current.tracks[trackIndex].clips.insert(duplicate, at: clipIndex + 1)
+
+        mutate(structural: true) { $0 = current }
+        errorMessage = nil
+    }
+
+    /// Deletes only the selected clip; its source audio asset remains available.
+    func deleteClip(trackID: UUID, clipID: UUID) {
+        guard !engine.isRecording,
+              !engine.isStartingRecording,
+              !engine.isFinalizingRecording,
+              !engine.isPlaying else {
+            errorMessage = "برای حذف کلیپ، پخش و ضبط را متوقف کن."
+            return
+        }
+        guard var current = project,
+              let trackIndex = current.tracks.firstIndex(where: { $0.id == trackID }),
+              let clipIndex = current.tracks[trackIndex].clips.firstIndex(where: { $0.id == clipID }) else {
+            errorMessage = "کلیپ موردنظر پیدا نشد."
+            return
+        }
+
+        current.tracks[trackIndex].clips.remove(at: clipIndex)
+        mutate(structural: true) { $0 = current }
+        errorMessage = nil
+    }
+
     /// Removes the track from the project. Its audio files stay on disk.
     func deleteTrack(_ id: UUID) {
         guard !engine.isRecording,
