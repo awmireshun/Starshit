@@ -459,9 +459,9 @@ struct TrackRowView: View {
 
                 Menu {
                     if !track.clips.isEmpty {
-                        ForEach(Array(track.clips.enumerated()), id: \.element.id) { index, clip in
+                        ForEach(track.clips) { clip in
                             Button(
-                                "ویرایش کلیپ \(index + 1)",
+                                "ویرایش کلیپ \((track.clips.firstIndex(where: { $0.id == clip.id }) ?? 0) + 1)",
                                 systemImage: "scissors"
                             ) {
                                 onEditClip(clip)
