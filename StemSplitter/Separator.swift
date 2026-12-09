@@ -193,57 +193,60 @@ final class Separator {
         // Load the on-device engine.
         let engine = DemucsEngine()
 
-        try await engine.load(model)
-        try await engine.warmup()
+        do {
+            try await engine.load(model)
+            try await engine.warmup()
 
-        // Separate the stereo audio.
-        let separated = try await engine.separate(
-            left: audio.left,
-            right: audio.right,
-            sampleRate: UInt32(Self.sampleRate)
-        ) { update in
-            progress(0.15 + update.fraction * 0.85)
-        }
-
-        var output: [Stem: URL] = [:]
-
-        for separatedStem in separated {
-            let appStem: Stem
-
-            switch separatedStem.kind {
-            case .vocals:
-                appStem = .vocals
-            case .drums:
-                appStem = .drums
-            case .bass:
-                appStem = .bass
-            case .other:
-                appStem = .other
-            default:
-                continue
+            // Separate the stereo audio.
+            let separated = try await engine.separate(
+                left: audio.left,
+                right: audio.right,
+                sampleRate: UInt32(Self.sampleRate)
+            ) { update in
+                progress(0.15 + update.fraction * 0.85)
             }
 
-            let url = outputDir.appendingPathComponent(
-                "\(appStem.rawValue).wav"
-            )
+            var output: [Stem: URL] = [:]
 
-            try writeWAV(
-                left: separatedStem.left,
-                right: separatedStem.right,
-                url: url
-            )
+            for separatedStem in separated {
+                let appStem: Stem
 
-            output[appStem] = url
+                switch separatedStem.kind {
+                case .vocals:
+                    appStem = .vocals
+                case .drums:
+                    appStem = .drums
+                case .bass:
+                    appStem = .bass
+                case .other:
+                    appStem = .other
+                default:
+                    continue
+                }
+
+                let url = outputDir.appendingPathComponent(
+                    "\\(appStem.rawValue).wav"
+                )
+
+                try writeWAV(
+                    left: separatedStem.left,
+                    right: separatedStem.right,
+                    url: url
+                )
+
+                output[appStem] = url
+            }
+
+            guard output.count == Stem.allCases.count else {
+                throw SeparatorError.invalidOutput
+            }
+
+            progress(1.0)
+            await engine.unload()
+            return output
+        } catch {
+            await engine.unload()
+            throw error
         }
-
-        guard output.count == Stem.allCases.count else {
-            throw SeparatorError.invalidOutput
-        }
-
-        progress(1.0)
-
-        await engine.unload()
-
-        return output
     }
 }
