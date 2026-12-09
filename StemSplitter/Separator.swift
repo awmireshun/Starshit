@@ -115,7 +115,7 @@ final class Separator {
     ) throws {
         let format = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
-            sampleRate: Self.sampleRate,
+            sampleRate: UInt32(Self.sampleRate),
             channels: 2,
             interleaved: false
         )!
