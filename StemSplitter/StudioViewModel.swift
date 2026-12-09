@@ -163,6 +163,96 @@ final class StudioViewModel: ObservableObject {
         mutate { $0.latencyOffsetMs = ms }
     }
 
+    /// Imports an audio file, normalizes it to the studio format and adds it as a new track.
+    func addAudioTrack(from url: URL) {
+        guard let current = project else { return }
+        guard !engine.isRecording,
+              !engine.isStartingRecording,
+              !engine.isFinalizingRecording else {
+            errorMessage = "قبل از افزودن ترک، ضبط فعلی را تمام کن."
+            return
+        }
+
+        Task { @MainActor in
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            let normalizedURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension("wav")
+            var importedURL: URL?
+
+            do {
+                let audio = try await Task.detached(priority: .userInitiated) {
+                    try Separator.decode(url: url)
+                }.value
+
+                try Separator.writeWAV(
+                    left: audio.left,
+                    right: audio.right,
+                    url: normalizedURL
+                )
+                defer {
+                    try? FileManager.default.removeItem(at: normalizedURL)
+                }
+
+                let asset = try store.importAudio(
+                    from: normalizedURL,
+                    projectID: current.id
+                )
+                let destination = store.audioFolder(for: current.id)
+                    .appendingPathComponent(asset.fileName)
+                importedURL = destination
+
+                var updated = current
+                updated.assets.append(asset)
+                updated.tracks.append(
+                    Track(
+                        name: url.deletingPathExtension().lastPathComponent,
+                        kind: .stem,
+                        colorHex: 0x7B8DA6,
+                        clips: [
+                            Clip(
+                                assetID: asset.id,
+                                startFrame: 0,
+                                lengthFrames: asset.frames
+                            )
+                        ]
+                    )
+                )
+
+                saveTask?.cancel()
+
+                do {
+                    try engine.load(
+                        project: updated,
+                        audioFolder: store.audioFolder(for: updated.id)
+                    )
+                    try store.save(updated)
+                } catch {
+                    try? engine.load(
+                        project: current,
+                        audioFolder: store.audioFolder(for: current.id)
+                    )
+                    throw error
+                }
+
+                project = updated
+                errorMessage = nil
+                loadPeaks()
+            } catch {
+                if let importedURL {
+                    try? FileManager.default.removeItem(at: importedURL)
+                }
+                errorMessage = "افزودن فایل صوتی ناموفق بود: \(error.localizedDescription)"
+            }
+        }
+    }
+
     /// Removes the track from the project. Its audio files stay on disk.
     func deleteTrack(_ id: UUID) {
         guard !engine.isRecording,
