@@ -790,108 +790,110 @@ struct WaveformLane: View {
                 let laneWidth = proxy.size.width
                 let laneHeight = proxy.size.height
                 let totalFrames = max(project.durationFrames, 1)
-                let clip = track.clips.first
-                let clipStart = CGFloat(clip.map { Double($0.startFrame) / Double(totalFrames) } ?? 0) * laneWidth
-                let clipWidth = CGFloat(clip.map { Double($0.lengthFrames) / Double(totalFrames) } ?? 0) * laneWidth
-                let clipEnd = clipStart + clipWidth
 
                 ZStack(alignment: .topLeading) {
-                    if let clip,
-                       laneWidth > 0,
-                       clipWidth > 0,
-                       clipEnd > 0,
-                       clipStart < laneWidth {
-                        // Drag the body to move the clip on the timeline.
-                        Rectangle()
-                            .fill(Color.clear)
-                            .contentShape(Rectangle())
-                            .frame(
-                                width: max(0, min(clipEnd, laneWidth) - max(clipStart, 0) - 16),
-                                height: laneHeight
-                            )
-                            .position(
-                                x: (max(clipStart, 0) + min(clipEnd, laneWidth)) / 2,
-                                y: laneHeight / 2
-                            )
-                            .gesture(
-                                DragGesture(minimumDistance: 8)
-                                    .onEnded { value in
-                                        let deltaFrames =
-                                            Double(value.translation.width / laneWidth) * Double(totalFrames)
-                                        let newStart = max(
-                                            0,
-                                            Double(clip.startFrame) + deltaFrames
-                                        )
-                                        onMoveClip(
-                                            clip,
-                                            newStart / Project.sampleRate
-                                        )
-                                    }
-                            )
+                    ForEach(track.clips) { clip in
+                        let clipStart = CGFloat(Double(clip.startFrame) / Double(totalFrames)) * laneWidth
+                        let clipWidth = CGFloat(Double(clip.lengthFrames) / Double(totalFrames)) * laneWidth
+                        let clipEnd = clipStart + clipWidth
+                        let visibleStart = max(clipStart, 0)
+                        let visibleEnd = min(clipEnd, laneWidth)
+                        let visibleWidth = max(0, visibleEnd - visibleStart)
 
-                        // Left handle trims the beginning while preserving the source/timeline alignment.
-                        Capsule()
-                            .fill(Color.white)
-                            .overlay(Capsule().stroke(color, lineWidth: 2))
-                            .frame(width: 8, height: max(20, laneHeight - 8))
-                            .position(x: clipStart + 4, y: laneHeight / 2)
-                            .contentShape(Rectangle().inset(by: -8))
-                            .gesture(
-                                DragGesture(minimumDistance: 2)
-                                    .onEnded { value in
-                                        guard laneWidth > 0 else { return }
-                                        let requested = Int64(
-                                            (Double(value.translation.width / laneWidth) * Double(totalFrames)).rounded()
-                                        )
-                                        let minimumDelta = max(-clip.sourceOffsetFrame, -clip.startFrame)
-                                        let maximumDelta = max(0, clip.lengthFrames - 1)
-                                        let delta = min(max(requested, minimumDelta), maximumDelta)
-                                        let newStart = max(0, clip.startFrame + delta)
-                                        let newOffset = max(0, clip.sourceOffsetFrame + delta)
-                                        let newLength = clip.lengthFrames - delta
-
-                                        onUpdateClip(
-                                            clip,
-                                            Double(newStart) / Project.sampleRate,
-                                            Double(newOffset) / Project.sampleRate,
-                                            Double(newLength) / Project.sampleRate
-                                        )
-                                    }
-                            )
-
-                        // Right handle trims or extends the end within the source file.
-                        Capsule()
-                            .fill(Color.white)
-                            .overlay(Capsule().stroke(color, lineWidth: 2))
-                            .frame(width: 8, height: max(20, laneHeight - 8))
-                            .position(x: clipEnd - 4, y: laneHeight / 2)
-                            .contentShape(Rectangle().inset(by: -8))
-                            .gesture(
-                                DragGesture(minimumDistance: 2)
-                                    .onEnded { value in
-                                        guard laneWidth > 0,
-                                              let asset = project.asset(clip.assetID) else {
-                                            return
+                        if laneWidth > 0,
+                           clipWidth > 0,
+                           clipEnd > 0,
+                           clipStart < laneWidth {
+                            // Drag the body to move this clip on the timeline.
+                            Rectangle()
+                                .fill(Color.clear)
+                                .contentShape(Rectangle())
+                                .frame(
+                                    width: max(0, visibleWidth - 16),
+                                    height: laneHeight
+                                )
+                                .position(
+                                    x: (visibleStart + visibleEnd) / 2,
+                                    y: laneHeight / 2
+                                )
+                                .gesture(
+                                    DragGesture(minimumDistance: 8)
+                                        .onEnded { value in
+                                            let deltaFrames =
+                                                Double(value.translation.width / laneWidth) * Double(totalFrames)
+                                            let newStart = max(
+                                                0,
+                                                Double(clip.startFrame) + deltaFrames
+                                            )
+                                            onMoveClip(
+                                                clip,
+                                                newStart / Project.sampleRate
+                                            )
                                         }
-                                        let requested = Int64(
-                                            (Double(value.translation.width / laneWidth) * Double(totalFrames)).rounded()
-                                        )
-                                        let maximumLength = max(
-                                            1,
-                                            asset.frames - clip.sourceOffsetFrame
-                                        )
-                                        let newLength = min(
-                                            max(1, clip.lengthFrames + requested),
-                                            maximumLength
-                                        )
-                                        onUpdateClip(
-                                            clip,
-                                            Double(clip.startFrame) / Project.sampleRate,
-                                            Double(clip.sourceOffsetFrame) / Project.sampleRate,
-                                            Double(newLength) / Project.sampleRate
-                                        )
-                                    }
-                            )
+                                )
+
+                            // Left handle trims the beginning while preserving source/timeline alignment.
+                            Capsule()
+                                .fill(Color.white)
+                                .overlay(Capsule().stroke(color, lineWidth: 2))
+                                .frame(width: 8, height: max(20, laneHeight - 8))
+                                .position(x: clipStart + 4, y: laneHeight / 2)
+                                .contentShape(Rectangle().inset(by: -8))
+                                .gesture(
+                                    DragGesture(minimumDistance: 2)
+                                        .onEnded { value in
+                                            let requested = Int64(
+                                                (Double(value.translation.width / laneWidth) * Double(totalFrames)).rounded()
+                                            )
+                                            let minimumDelta = max(-clip.sourceOffsetFrame, -clip.startFrame)
+                                            let maximumDelta = max(0, clip.lengthFrames - 1)
+                                            let delta = min(max(requested, minimumDelta), maximumDelta)
+                                            let newStart = max(0, clip.startFrame + delta)
+                                            let newOffset = max(0, clip.sourceOffsetFrame + delta)
+                                            let newLength = clip.lengthFrames - delta
+
+                                            onUpdateClip(
+                                                clip,
+                                                Double(newStart) / Project.sampleRate,
+                                                Double(newOffset) / Project.sampleRate,
+                                                Double(newLength) / Project.sampleRate
+                                            )
+                                        }
+                                )
+
+                            // Right handle trims or extends the end within the source file.
+                            Capsule()
+                                .fill(Color.white)
+                                .overlay(Capsule().stroke(color, lineWidth: 2))
+                                .frame(width: 8, height: max(20, laneHeight - 8))
+                                .position(x: clipEnd - 4, y: laneHeight / 2)
+                                .contentShape(Rectangle().inset(by: -8))
+                                .gesture(
+                                    DragGesture(minimumDistance: 2)
+                                        .onEnded { value in
+                                            guard let asset = project.asset(clip.assetID) else {
+                                                return
+                                            }
+                                            let requested = Int64(
+                                                (Double(value.translation.width / laneWidth) * Double(totalFrames)).rounded()
+                                            )
+                                            let maximumLength = max(
+                                                1,
+                                                asset.frames - clip.sourceOffsetFrame
+                                            )
+                                            let newLength = min(
+                                                max(1, clip.lengthFrames + requested),
+                                                maximumLength
+                                            )
+                                            onUpdateClip(
+                                                clip,
+                                                Double(clip.startFrame) / Project.sampleRate,
+                                                Double(clip.sourceOffsetFrame) / Project.sampleRate,
+                                                Double(newLength) / Project.sampleRate
+                                            )
+                                        }
+                                )
+                        }
                     }
                 }
             }
