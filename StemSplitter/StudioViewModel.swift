@@ -32,46 +32,53 @@ final class StudioViewModel: ObservableObject {
     // MARK: Opening projects
 
     func createProject(name: String, stemURLs: [Stem: URL]) throws {
-        var p = try store.createProject(
+        let p = try store.createProject(
             name: name.isEmpty ? "Untitled" : name
         )
 
-        for stem in Stem.allCases {
-            guard let url = stemURLs[stem] else { continue }
+        do {
+            var completed = p
 
-            let asset = try store.importAudio(
-                from: url,
-                projectID: p.id
-            )
+            for stem in Stem.allCases {
+                guard let url = stemURLs[stem] else { continue }
 
-            p.assets.append(asset)
-
-            let clip = Clip(
-                assetID: asset.id,
-                startFrame: 0,
-                lengthFrames: asset.frames
-            )
-
-            p.tracks.append(
-                Track(
-                    name: stem.title,
-                    kind: .stem,
-                    colorHex: Self.stemColors[stem] ?? 0xE42721,
-                    clips: [clip]
+                let asset = try store.importAudio(
+                    from: url,
+                    projectID: completed.id
                 )
-            )
-        }
 
-        try store.save(p)
-        try open(p)
+                completed.assets.append(asset)
+
+                let clip = Clip(
+                    assetID: asset.id,
+                    startFrame: 0,
+                    lengthFrames: asset.frames
+                )
+
+                completed.tracks.append(
+                    Track(
+                        name: stem.title,
+                        kind: .stem,
+                        colorHex: Self.stemColors[stem] ?? 0xE42721,
+                        clips: [clip]
+                    )
+                )
+            }
+
+            try store.save(completed)
+            try open(completed)
+        } catch {
+            try? store.deleteProjectFiles(p.id)
+            throw error
+        }
     }
 
     func open(_ p: Project) throws {
-        project = p
         try engine.load(
             project: p,
             audioFolder: store.audioFolder(for: p.id)
         )
+        project = p
         loadPeaks()
     }
 
@@ -228,7 +235,6 @@ final class StudioViewModel: ObservableObject {
         guard var p = project else { return }
 
         change(&p)
-        project = p
 
         if structural {
             do {
@@ -238,10 +244,13 @@ final class StudioViewModel: ObservableObject {
                 )
             } catch {
                 errorMessage = error.localizedDescription
+                return
             }
         } else {
             engine.apply(p)
         }
+
+        project = p
 
         if saveNow {
             do {
