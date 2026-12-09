@@ -68,6 +68,15 @@ struct StudioView: View {
                             if let clip = track.clips.first {
                                 editingClip = ClipEditorTarget(trackID: track.id, clip: clip)
                             }
+                        },
+                        onMoveClip: { clip, startSeconds in
+                            studio.updateClip(
+                                trackID: track.id,
+                                clipID: clip.id,
+                                startSeconds: startSeconds,
+                                sourceOffsetSeconds: Double(clip.sourceOffsetFrame) / Project.sampleRate,
+                                lengthSeconds: Double(clip.lengthFrames) / Project.sampleRate
+                            )
                         }
                     )
                 }
@@ -401,6 +410,7 @@ struct TrackRowView: View {
     let onRename: () -> Void
     let onDelete: () -> Void
     let onEditClip: () -> Void
+    let onMoveClip: (Clip, Double) -> Void
 
     private var color: Color {
         Color(hex: track.colorHex)
@@ -472,7 +482,8 @@ struct TrackRowView: View {
                 project: project,
                 peaks: peaks,
                 position: position,
-                color: color
+                color: color,
+                onMoveClip: onMoveClip
             )
             .frame(height: 48)
 
@@ -592,6 +603,7 @@ struct WaveformLane: View {
     let peaks: [UUID: [Float]]
     let position: Double
     let color: Color
+    let onMoveClip: (Clip, Double) -> Void
 
     var body: some View {
         Canvas { context, size in
@@ -760,6 +772,34 @@ struct WaveformLane: View {
                 ),
                 with: .color(.white)
             )
+        }
+        .overlay {
+            GeometryReader { proxy in
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 8)
+                            .onEnded { value in
+                                guard let clip = track.clips.first,
+                                      project.durationFrames > 0,
+                                      proxy.size.width > 0 else {
+                                    return
+                                }
+
+                                let timelineSeconds =
+                                    Double(project.durationFrames) / Project.sampleRate
+                                let deltaSeconds =
+                                    Double(value.translation.width / proxy.size.width) * timelineSeconds
+                                let currentStart =
+                                    Double(clip.startFrame) / Project.sampleRate
+
+                                onMoveClip(
+                                    clip,
+                                    max(0, currentStart + deltaSeconds)
+                                )
+                            }
+                    )
+            }
         }
         .clipped()
     }
