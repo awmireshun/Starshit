@@ -44,89 +44,89 @@ enum ProjectMixdownExporter {
         do {
             var blockStart: Int64 = 0
             while blockStart < duration {
-            let frameCount = AVAudioFrameCount(
-                min(Int64(blockSize), duration - blockStart)
-            )
-            guard let mixed = AVAudioPCMBuffer(
-                pcmFormat: outputFormat,
-                frameCapacity: frameCount
-            ), let left = mixed.floatChannelData?[0],
-               let right = mixed.floatChannelData?[1] else {
-                throw NSError(domain: "ProjectMixdownExporter", code: 3, userInfo: [
-                    NSLocalizedDescriptionKey: "ساخت بافر خروجی ناموفق بود."
-                ])
-            }
-
-            mixed.frameLength = frameCount
-            left.initialize(repeating: 0, count: Int(frameCount))
-            right.initialize(repeating: 0, count: Int(frameCount))
-
-            for track in project.tracks {
-                let audible = anySolo ? track.isSolo : !track.isMuted
-                guard audible, track.volume > 0 else { continue }
-
-                let leftPan = track.pan > 0 ? 1 - track.pan : 1
-                let rightPan = track.pan < 0 ? 1 + track.pan : 1
-                let leftGain = track.volume * leftPan
-                let rightGain = track.volume * rightPan
-
-                for clip in track.clips {
-                    guard let asset = project.asset(clip.assetID),
-                          let file = readers[clip.assetID] else { continue }
-
-                    var sourceStart = project.effectiveOffsetFrames(for: clip)
-                    var timelineStart = clip.startFrame
-                    var clipLength = clip.lengthFrames
-
-                    if sourceStart < 0 {
-                        let skipped = -sourceStart
-                        timelineStart += skipped
-                        clipLength -= skipped
-                        sourceStart = 0
-                    }
-
-                    guard clipLength > 0, sourceStart < file.length else { continue }
-                    clipLength = min(clipLength, file.length - sourceStart)
-                    let clipEnd = timelineStart + clipLength
-                    let blockEnd = blockStart + Int64(frameCount)
-                    let overlapStart = max(blockStart, timelineStart)
-                    let overlapEnd = min(blockEnd, clipEnd)
-                    guard overlapEnd > overlapStart else { continue }
-
-                    let sourceFrame = sourceStart + (overlapStart - timelineStart)
-                    let destinationOffset = Int(overlapStart - blockStart)
-                    let requestedFrames = AVAudioFrameCount(overlapEnd - overlapStart)
-
-                    guard let input = AVAudioPCMBuffer(
-                        pcmFormat: file.processingFormat,
-                        frameCapacity: requestedFrames
-                    ), let inputLeft = input.floatChannelData?[0],
-                       let inputRight = input.floatChannelData?[1] else {
-                        throw NSError(domain: "ProjectMixdownExporter", code: 4, userInfo: [
-                            NSLocalizedDescriptionKey: "خواندن یکی از کلیپ‌ها ناموفق بود."
-                        ])
-                    }
-
-                    file.framePosition = sourceFrame
-                    try file.read(into: input, frameCount: requestedFrames)
-                    let available = Int(input.frameLength)
-                    guard available > 0 else { continue }
-
-                    for index in 0..<available {
-                        let target = destinationOffset + index
-                        left[target] += inputLeft[index] * leftGain
-                        right[target] += inputRight[index] * rightGain
+                let frameCount = AVAudioFrameCount(
+                    min(Int64(blockSize), duration - blockStart)
+                )
+                guard let mixed = AVAudioPCMBuffer(
+                    pcmFormat: outputFormat,
+                    frameCapacity: frameCount
+                ), let left = mixed.floatChannelData?[0],
+                   let right = mixed.floatChannelData?[1] else {
+                    throw NSError(domain: "ProjectMixdownExporter", code: 3, userInfo: [
+                        NSLocalizedDescriptionKey: "ساخت بافر خروجی ناموفق بود."
+                    ])
+                }
+    
+                mixed.frameLength = frameCount
+                left.initialize(repeating: 0, count: Int(frameCount))
+                right.initialize(repeating: 0, count: Int(frameCount))
+    
+                for track in project.tracks {
+                    let audible = anySolo ? track.isSolo : !track.isMuted
+                    guard audible, track.volume > 0 else { continue }
+    
+                    let leftPan = track.pan > 0 ? 1 - track.pan : 1
+                    let rightPan = track.pan < 0 ? 1 + track.pan : 1
+                    let leftGain = track.volume * leftPan
+                    let rightGain = track.volume * rightPan
+    
+                    for clip in track.clips {
+                        guard let asset = project.asset(clip.assetID),
+                              let file = readers[clip.assetID] else { continue }
+    
+                        var sourceStart = project.effectiveOffsetFrames(for: clip)
+                        var timelineStart = clip.startFrame
+                        var clipLength = clip.lengthFrames
+    
+                        if sourceStart < 0 {
+                            let skipped = -sourceStart
+                            timelineStart += skipped
+                            clipLength -= skipped
+                            sourceStart = 0
+                        }
+    
+                        guard clipLength > 0, sourceStart < file.length else { continue }
+                        clipLength = min(clipLength, file.length - sourceStart)
+                        let clipEnd = timelineStart + clipLength
+                        let blockEnd = blockStart + Int64(frameCount)
+                        let overlapStart = max(blockStart, timelineStart)
+                        let overlapEnd = min(blockEnd, clipEnd)
+                        guard overlapEnd > overlapStart else { continue }
+    
+                        let sourceFrame = sourceStart + (overlapStart - timelineStart)
+                        let destinationOffset = Int(overlapStart - blockStart)
+                        let requestedFrames = AVAudioFrameCount(overlapEnd - overlapStart)
+    
+                        guard let input = AVAudioPCMBuffer(
+                            pcmFormat: file.processingFormat,
+                            frameCapacity: requestedFrames
+                        ), let inputLeft = input.floatChannelData?[0],
+                           let inputRight = input.floatChannelData?[1] else {
+                            throw NSError(domain: "ProjectMixdownExporter", code: 4, userInfo: [
+                                NSLocalizedDescriptionKey: "خواندن یکی از کلیپ‌ها ناموفق بود."
+                            ])
+                        }
+    
+                        file.framePosition = sourceFrame
+                        try file.read(into: input, frameCount: requestedFrames)
+                        let available = Int(input.frameLength)
+                        guard available > 0 else { continue }
+    
+                        for index in 0..<available {
+                            let target = destinationOffset + index
+                            left[target] += inputLeft[index] * leftGain
+                            right[target] += inputRight[index] * rightGain
+                        }
                     }
                 }
-            }
-
-            let master = project.masterVolume
-            for index in 0..<Int(frameCount) {
-                left[index] = max(-1, min(1, left[index] * master))
-                right[index] = max(-1, min(1, right[index] * master))
-            }
-
-            try output.write(from: mixed)
+    
+                let master = project.masterVolume
+                for index in 0..<Int(frameCount) {
+                    left[index] = max(-1, min(1, left[index] * master))
+                    right[index] = max(-1, min(1, right[index] * master))
+                }
+    
+                try output.write(from: mixed)
                 blockStart += Int64(frameCount)
             }
         } catch {
