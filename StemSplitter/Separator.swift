@@ -225,7 +225,7 @@ final class Separator {
                 }
 
                 let url = outputDir.appendingPathComponent(
-                    "\\(appStem.rawValue).wav"
+                    "\(appStem.rawValue).wav"
                 )
 
                 try Self.writeWAV(
