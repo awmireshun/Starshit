@@ -7,6 +7,8 @@ final class StudioViewModel: ObservableObject {
     @Published private(set) var project: Project?
     @Published private(set) var peaks: [UUID: [Float]] = [:]
     @Published var errorMessage: String?
+    @Published private(set) var mixdownURL: URL?
+    @Published private(set) var isExportingMixdown = false
 
     let engine = MultitrackEngine()
     private let store = ProjectStore.shared
@@ -424,6 +426,45 @@ final class StudioViewModel: ObservableObject {
 
         return store.audioFolder(for: p.id)
             .appendingPathComponent(asset.fileName)
+    }
+
+    func exportMixdown() {
+        guard let snapshot = project else {
+            errorMessage = "اول یک پروژه باز کن."
+            return
+        }
+        guard !isExportingMixdown,
+              !engine.isRecording,
+              !engine.isStartingRecording,
+              !engine.isFinalizingRecording else {
+            errorMessage = "برای خروجی گرفتن، اول ضبط را تمام کن."
+            return
+        }
+
+        isExportingMixdown = true
+        mixdownURL = nil
+        errorMessage = nil
+
+        let folder = store.audioFolder(for: snapshot.id)
+        let fileName = "Mixdown-\\(UUID().uuidString).wav"
+        let destination = store.folder(for: snapshot.id)
+            .appendingPathComponent(fileName)
+
+        Task {
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try ProjectMixdownExporter.export(
+                        project: snapshot,
+                        audioFolder: folder,
+                        destination: destination
+                    )
+                }.value
+                mixdownURL = destination
+            } catch {
+                errorMessage = "خروجی میکس ناموفق بود: \\(error.localizedDescription)"
+            }
+            isExportingMixdown = false
+        }
     }
 
     // MARK: Internals
