@@ -253,6 +253,52 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// Updates a clip's timeline position and source range, expressed in seconds.
+    func updateClip(
+        trackID: UUID,
+        clipID: UUID,
+        startSeconds: Double,
+        sourceOffsetSeconds: Double,
+        lengthSeconds: Double
+    ) {
+        guard !engine.isRecording,
+              !engine.isStartingRecording,
+              !engine.isFinalizingRecording,
+              !engine.isPlaying else {
+            errorMessage = "برای ویرایش کلیپ، پخش و ضبط را متوقف کن."
+            return
+        }
+        guard var current = project,
+              let trackIndex = current.tracks.firstIndex(where: { $0.id == trackID }),
+              let clipIndex = current.tracks[trackIndex].clips.firstIndex(where: { $0.id == clipID }),
+              let asset = current.asset(current.tracks[trackIndex].clips[clipIndex].assetID),
+              startSeconds.isFinite, sourceOffsetSeconds.isFinite, lengthSeconds.isFinite,
+              startSeconds >= 0, sourceOffsetSeconds >= 0, lengthSeconds > 0,
+              startSeconds <= Double(Int64.max) / Project.sampleRate,
+              sourceOffsetSeconds <= Double(Int64.max) / Project.sampleRate,
+              lengthSeconds <= Double(Int64.max) / Project.sampleRate else {
+            errorMessage = "مقادیر زمان‌بندی کلیپ معتبر نیستند."
+            return
+        }
+
+        let start = Int64((startSeconds * Project.sampleRate).rounded())
+        let sourceOffset = Int64((sourceOffsetSeconds * Project.sampleRate).rounded())
+        let length = Int64((lengthSeconds * Project.sampleRate).rounded())
+        guard length > 0,
+              sourceOffset <= asset.frames,
+              length <= asset.frames - sourceOffset,
+              start <= Int64.max - length else {
+            errorMessage = "محدوده برش از طول فایل صوتی بیشتر است."
+            return
+        }
+
+        current.tracks[trackIndex].clips[clipIndex].startFrame = start
+        current.tracks[trackIndex].clips[clipIndex].sourceOffsetFrame = sourceOffset
+        current.tracks[trackIndex].clips[clipIndex].lengthFrames = length
+        mutate(structural: true) { $0 = current }
+        errorMessage = nil
+    }
+
     /// Removes the track from the project. Its audio files stay on disk.
     func deleteTrack(_ id: UUID) {
         guard !engine.isRecording,
