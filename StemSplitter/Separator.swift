@@ -115,7 +115,7 @@ final class Separator {
     ) throws {
         let format = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
-            sampleRate: UInt32(Self.sampleRate),
+            sampleRate: Self.sampleRate,
             channels: 2,
             interleaved: false
         )!
@@ -200,7 +200,7 @@ final class Separator {
         let separated = try await engine.separate(
             left: audio.left,
             right: audio.right,
-            sampleRate: Self.sampleRate
+            sampleRate: UInt32(Self.sampleRate)
         ) { update in
             progress(0.15 + update.fraction * 0.85)
         }
