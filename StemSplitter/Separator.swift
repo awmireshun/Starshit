@@ -108,7 +108,7 @@ final class Separator {
 
     // MARK: - WAV output
 
-    private func writeWAV(
+    static func writeWAV(
         left: [Float],
         right: [Float],
         url: URL
@@ -228,7 +228,7 @@ final class Separator {
                     "\\(appStem.rawValue).wav"
                 )
 
-                try writeWAV(
+                try Self.writeWAV(
                     left: separatedStem.left,
                     right: separatedStem.right,
                     url: url
