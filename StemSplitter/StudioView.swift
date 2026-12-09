@@ -64,10 +64,8 @@ struct StudioView: View {
                         onDelete: {
                             studio.deleteTrack(track.id)
                         },
-                        onEditClip: {
-                            if let clip = track.clips.first {
-                                editingClip = ClipEditorTarget(trackID: track.id, clip: clip)
-                            }
+                        onEditClip: { clip in
+                            editingClip = ClipEditorTarget(trackID: track.id, clip: clip)
                         },
                         onMoveClip: { clip, startSeconds in
                             studio.updateClip(
@@ -418,7 +416,7 @@ struct TrackRowView: View {
     let onSolo: () -> Void
     let onRename: () -> Void
     let onDelete: () -> Void
-    let onEditClip: () -> Void
+    let onEditClip: (Clip) -> Void
     let onMoveClip: (Clip, Double) -> Void
     let onUpdateClip: (Clip, Double, Double, Double) -> Void
 
@@ -453,11 +451,14 @@ struct TrackRowView: View {
 
                 Menu {
                     if !track.clips.isEmpty {
-                        Button(
-                            "ویرایش و برش کلیپ",
-                            systemImage: "scissors",
-                            action: onEditClip
-                        )
+                        ForEach(Array(track.clips.enumerated()), id: \.element.id) { index, clip in
+                            Button(
+                                "ویرایش کلیپ \(index + 1)",
+                                systemImage: "scissors"
+                            ) {
+                                onEditClip(clip)
+                            }
+                        }
                     }
 
                     Button(
