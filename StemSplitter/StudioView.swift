@@ -56,16 +56,16 @@ struct StudioView: View {
             .onAppear {
                 scrub = engine.position
             }
-            .onChange(of: project.id) { _, _ in
+            .onChange(of: project.id) { _ in
                 scrubbing = false
                 scrub = engine.position
             }
-            .onChange(of: engine.position) { _, newPosition in
+            .onChange(of: engine.position) { newPosition in
                 if !scrubbing {
                     scrub = max(0, newPosition)
                 }
             }
-            .onChange(of: engine.durationSeconds) { _, duration in
+            .onChange(of: engine.durationSeconds) { duration in
                 scrub = min(max(scrub, 0), max(duration, 1))
             }
             .alert(
