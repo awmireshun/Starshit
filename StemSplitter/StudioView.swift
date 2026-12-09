@@ -843,7 +843,7 @@ struct WaveformLane: View {
                                         let requested = Int64(
                                             (Double(value.translation.width / laneWidth) * Double(totalFrames)).rounded()
                                         )
-                                        let minimumDelta = -clip.sourceOffsetFrame
+                                        let minimumDelta = max(-clip.sourceOffsetFrame, -clip.startFrame)
                                         let maximumDelta = max(0, clip.lengthFrames - 1)
                                         let delta = min(max(requested, minimumDelta), maximumDelta)
                                         let newStart = max(0, clip.startFrame + delta)
