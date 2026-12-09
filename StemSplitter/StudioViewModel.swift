@@ -299,6 +299,54 @@ final class StudioViewModel: ObservableObject {
         errorMessage = nil
     }
 
+    /// Splits a clip at the current timeline position without changing its audio.
+    func splitClip(trackID: UUID, clipID: UUID, atSeconds seconds: Double) {
+        guard !engine.isRecording,
+              !engine.isStartingRecording,
+              !engine.isFinalizingRecording,
+              !engine.isPlaying else {
+            errorMessage = "برای تقسیم کلیپ، پخش و ضبط را متوقف کن."
+            return
+        }
+        guard var current = project,
+              let trackIndex = current.tracks.firstIndex(where: { $0.id == trackID }),
+              let clipIndex = current.tracks[trackIndex].clips.firstIndex(where: { $0.id == clipID }),
+              seconds.isFinite,
+              seconds >= 0,
+              seconds <= Double(Int64.max) / Project.sampleRate else {
+            errorMessage = "موقعیت تقسیم معتبر نیست."
+            return
+        }
+
+        let splitFrame = Int64((seconds * Project.sampleRate).rounded())
+        let original = current.tracks[trackIndex].clips[clipIndex]
+        let clipEnd = original.startFrame + original.lengthFrames
+
+        guard splitFrame > original.startFrame,
+              splitFrame < clipEnd else {
+            errorMessage = "نشانگر پخش باید داخل محدوده کلیپ باشد."
+            return
+        }
+
+        let leftLength = splitFrame - original.startFrame
+        let rightSourceOffset = original.sourceOffsetFrame + leftLength
+        let rightLength = original.lengthFrames - leftLength
+
+        current.tracks[trackIndex].clips[clipIndex].lengthFrames = leftLength
+        current.tracks[trackIndex].clips.insert(
+            Clip(
+                assetID: original.assetID,
+                startFrame: splitFrame,
+                sourceOffsetFrame: rightSourceOffset,
+                lengthFrames: rightLength
+            ),
+            at: clipIndex + 1
+        )
+
+        mutate(structural: true) { $0 = current }
+        errorMessage = nil
+    }
+
     /// Removes the track from the project. Its audio files stay on disk.
     func deleteTrack(_ id: UUID) {
         guard !engine.isRecording,
