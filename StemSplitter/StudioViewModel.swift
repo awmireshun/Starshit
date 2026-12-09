@@ -1,0 +1,303 @@
+
+import SwiftUI
+
+/// Owns the open project, keeps the audio engine in sync with it and autosaves.
+@MainActor
+final class StudioViewModel: ObservableObject {
+    @Published private(set) var project: Project?
+    @Published private(set) var peaks: [UUID: [Float]] = [:]
+    @Published var errorMessage: String?
+
+    let engine = MultitrackEngine()
+    private let store = ProjectStore.shared
+    private var saveTask: Task<Void, Never>?
+
+    private static let stemColors: [Stem: UInt32] = [
+        .vocals: 0xF66C3F,
+        .drums: 0xE42721,
+        .bass: 0xB3261E,
+        .other: 0xFF9A3C
+    ]
+
+    private static let takeColors: [UInt32] = [
+        0xFFFCFD, 0xFFB36B, 0xFF7A7A, 0xFFD9A0
+    ]
+
+    init() {
+        engine.onTakeFinished = { [weak self] take in
+            self?.add(take: take)
+        }
+    }
+
+    // MARK: Opening projects
+
+    func createProject(name: String, stemURLs: [Stem: URL]) throws {
+        var p = try store.createProject(
+            name: name.isEmpty ? "Untitled" : name
+        )
+
+        for stem in Stem.allCases {
+            guard let url = stemURLs[stem] else { continue }
+
+            let asset = try store.importAudio(
+                from: url,
+                projectID: p.id
+            )
+
+            p.assets.append(asset)
+
+            let clip = Clip(
+                assetID: asset.id,
+                startFrame: 0,
+                lengthFrames: asset.frames
+            )
+
+            p.tracks.append(
+                Track(
+                    name: stem.title,
+                    kind: .stem,
+                    colorHex: Self.stemColors[stem] ?? 0xE42721,
+                    clips: [clip]
+                )
+            )
+        }
+
+        try store.save(p)
+        try open(p)
+    }
+
+    func open(_ p: Project) throws {
+        project = p
+        try engine.load(
+            project: p,
+            audioFolder: store.audioFolder(for: p.id)
+        )
+        loadPeaks()
+    }
+
+    func stopEverything() {
+        if engine.isRecording,
+           let take = engine.stopRecording() {
+            add(take: take)
+        }
+
+        engine.stop()
+    }
+
+    // MARK: Transport
+
+    func togglePlay() {
+        do {
+            if engine.isPlaying {
+                engine.pause()
+            } else {
+                try engine.play()
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func toggleRecord() {
+        guard !engine.isStartingRecording else { return }
+
+        Task {
+            do {
+                if engine.isRecording {
+                    if let take = engine.stopRecording() {
+                        add(take: take)
+                    }
+                } else {
+                    try await engine.startRecording()
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: Mixer
+
+    func setVolume(_ id: UUID, _ value: Float) {
+        updateTrack(id) { $0.volume = value }
+    }
+
+    func setPan(_ id: UUID, _ value: Float) {
+        updateTrack(id) { $0.pan = value }
+    }
+
+    func toggleMute(_ id: UUID) {
+        updateTrack(id) { $0.isMuted.toggle() }
+    }
+
+    func toggleSolo(_ id: UUID) {
+        updateTrack(id) { $0.isSolo.toggle() }
+    }
+
+    func rename(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+
+        guard !trimmed.isEmpty else { return }
+
+        updateTrack(id) { $0.name = trimmed }
+    }
+
+    func setMaster(_ value: Float) {
+        mutate { $0.masterVolume = value }
+    }
+
+    func setBPM(_ value: Double) {
+        mutate { $0.bpm = value }
+    }
+
+    func setLatencyOffset(_ ms: Double) {
+        mutate { $0.latencyOffsetMs = ms }
+    }
+
+    /// Removes the track from the project. Its audio files stay on disk.
+    func deleteTrack(_ id: UUID) {
+        guard !engine.isRecording,
+              !engine.isStartingRecording else {
+            errorMessage = "تا وقتی ضبط در جریانه نمی‌شه تراک حذف کرد."
+            return
+        }
+
+        mutate(structural: true) {
+            $0.tracks.removeAll { $0.id == id }
+        }
+    }
+
+    func audioURL(for track: Track) -> URL? {
+        guard let p = project,
+              let clip = track.clips.first,
+              let asset = p.asset(clip.assetID) else {
+            return nil
+        }
+
+        return store.audioFolder(for: p.id)
+            .appendingPathComponent(asset.fileName)
+    }
+
+    // MARK: Internals
+
+    private func add(take: RecordedTake) {
+        let count = (
+            project?.tracks.filter {
+                $0.kind == .recording
+            }.count ?? 0
+        ) + 1
+
+        mutate(structural: true, saveNow: true) { p in
+            p.assets.append(take.asset)
+
+            p.tracks.append(
+                Track(
+                    name: "Take \(count)",
+                    kind: .recording,
+                    colorHex: Self.takeColors[
+                        (count - 1) % Self.takeColors.count
+                    ],
+                    clips: [take.clip]
+                )
+            )
+        }
+
+        loadPeaks()
+    }
+
+    private func updateTrack(
+        _ id: UUID,
+        _ change: (inout Track) -> Void
+    ) {
+        mutate { p in
+            if let i = p.tracks.firstIndex(
+                where: { $0.id == id }
+            ) {
+                change(&p.tracks[i])
+            }
+        }
+    }
+
+    private func mutate(
+        structural: Bool = false,
+        saveNow: Bool = false,
+        _ change: (inout Project) -> Void
+    ) {
+        guard var p = project else { return }
+
+        change(&p)
+        project = p
+
+        if structural {
+            do {
+                try engine.load(
+                    project: p,
+                    audioFolder: store.audioFolder(for: p.id)
+                )
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        } else {
+            engine.apply(p)
+        }
+
+        if saveNow {
+            do {
+                try store.save(p)
+            } catch {
+                errorMessage = "ذخیره پروژه ناموفق بود: \(error.localizedDescription). فایل صوتی روی گوشی هست."
+            }
+        } else {
+            scheduleSave()
+        }
+    }
+
+    // MARK: Autosave
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(
+                nanoseconds: 600_000_000
+            )
+
+            guard !Task.isCancelled,
+                  let self,
+                  let p = self.project else {
+                return
+            }
+
+            try? self.store.save(p)
+        }
+    }
+
+    // MARK: Waveforms
+
+    private func loadPeaks() {
+        guard let p = project else { return }
+
+        let folder = store.audioFolder(for: p.id)
+
+        for asset in p.assets where peaks[asset.id] == nil {
+            let url = folder.appendingPathComponent(
+                asset.fileName
+            )
+            let id = asset.id
+
+            Task.detached(priority: .utility) { [weak self] in
+                let result = WaveformPeaks.compute(url: url)
+                await self?.setPeaks(id, result)
+            }
+        }
+    }
+
+    private func setPeaks(
+        _ id: UUID,
+        _ values: [Float]
+    ) {
+        peaks[id] = values
+    }
+}
