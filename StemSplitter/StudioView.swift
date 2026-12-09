@@ -507,7 +507,7 @@ struct TrackRowView: View {
                     if let url = shareURL {
                         ShareLink(item: url) {
                             Label(
-                                "اشتراک‌گذاری فایل",
+                                "اشتراک‌گذاری فایل منبع کلیپ اول",
                                 systemImage: "square.and.arrow.up"
                             )
                         }
