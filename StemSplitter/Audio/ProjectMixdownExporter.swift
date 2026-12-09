@@ -41,8 +41,9 @@ enum ProjectMixdownExporter {
             interleaved: false
         )
 
-        var blockStart: Int64 = 0
-        while blockStart < duration {
+        do {
+            var blockStart: Int64 = 0
+            while blockStart < duration {
             let frameCount = AVAudioFrameCount(
                 min(Int64(blockSize), duration - blockStart)
             )
@@ -126,7 +127,11 @@ enum ProjectMixdownExporter {
             }
 
             try output.write(from: mixed)
-            blockStart += Int64(frameCount)
+                blockStart += Int64(frameCount)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw error
         }
     }
 }
