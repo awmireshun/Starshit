@@ -67,6 +67,13 @@ struct StudioView: View {
                         onEditClip: { clip in
                             editingClip = ClipEditorTarget(trackID: track.id, clip: clip)
                         },
+                        onSplitClip: { clip in
+                            studio.splitClip(
+                                trackID: track.id,
+                                clipID: clip.id,
+                                atSeconds: engine.position
+                            )
+                        },
                         onMoveClip: { clip, startSeconds in
                             studio.updateClip(
                                 trackID: track.id,
@@ -417,6 +424,7 @@ struct TrackRowView: View {
     let onRename: () -> Void
     let onDelete: () -> Void
     let onEditClip: (Clip) -> Void
+    let onSplitClip: (Clip) -> Void
     let onMoveClip: (Clip, Double) -> Void
     let onUpdateClip: (Clip, Double, Double, Double) -> Void
 
@@ -457,6 +465,12 @@ struct TrackRowView: View {
                                 systemImage: "scissors"
                             ) {
                                 onEditClip(clip)
+                            }
+                            Button(
+                                "تقسیم در محل نشانگر پخش",
+                                systemImage: "scissors"
+                            ) {
+                                onSplitClip(clip)
                             }
                         }
                     }
