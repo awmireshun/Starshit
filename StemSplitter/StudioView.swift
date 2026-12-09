@@ -1,6 +1,7 @@
 
 import SwiftUI
 import Foundation
+import UniformTypeIdentifiers
 
 struct StudioView: View {
     @ObservedObject var studio: StudioViewModel
@@ -10,6 +11,7 @@ struct StudioView: View {
     @State private var renameText = ""
     @State private var scrub = 0.0
     @State private var scrubbing = false
+    @State private var showAddAudioPicker = false
 
     var body: some View {
         if let project = studio.project {
@@ -17,6 +19,19 @@ struct StudioView: View {
                 Text(project.name)
                     .font(.headline)
                     .lineLimit(1)
+
+                Button {
+                    showAddAudioPicker = true
+                } label: {
+                    Label("افزودن ترک صوتی", systemImage: "plus")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(
+                    engine.isRecording ||
+                    engine.isStartingRecording ||
+                    engine.isFinalizingRecording
+                )
 
                 transportCard(project)
 
@@ -52,6 +67,20 @@ struct StudioView: View {
                 }
 
                 masterCard(project)
+            }
+            .fileImporter(
+                isPresented: $showAddAudioPicker,
+                allowedContentTypes: [.audio],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    if let url = urls.first {
+                        studio.addAudioTrack(from: url)
+                    }
+                case .failure(let error):
+                    studio.errorMessage = error.localizedDescription
+                }
             }
             .onAppear {
                 scrub = engine.position
