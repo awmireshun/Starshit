@@ -74,6 +74,12 @@ struct StudioView: View {
                                 atSeconds: engine.position
                             )
                         },
+                        onDuplicateClip: { clip in
+                            studio.duplicateClip(trackID: track.id, clipID: clip.id)
+                        },
+                        onDeleteClip: { clip in
+                            studio.deleteClip(trackID: track.id, clipID: clip.id)
+                        },
                         onMoveClip: { clip, startSeconds in
                             studio.updateClip(
                                 trackID: track.id,
@@ -425,6 +431,8 @@ struct TrackRowView: View {
     let onDelete: () -> Void
     let onEditClip: (Clip) -> Void
     let onSplitClip: (Clip) -> Void
+    let onDuplicateClip: (Clip) -> Void
+    let onDeleteClip: (Clip) -> Void
     let onMoveClip: (Clip, Double) -> Void
     let onUpdateClip: (Clip, Double, Double, Double) -> Void
 
@@ -471,6 +479,19 @@ struct TrackRowView: View {
                                 systemImage: "scissors"
                             ) {
                                 onSplitClip(clip)
+                            }
+                            Button(
+                                "تکثیر کلیپ",
+                                systemImage: "plus.square.on.square"
+                            ) {
+                                onDuplicateClip(clip)
+                            }
+                            Button(
+                                "حذف کلیپ",
+                                systemImage: "trash",
+                                role: .destructive
+                            ) {
+                                onDeleteClip(clip)
                             }
                         }
                     }
