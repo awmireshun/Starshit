@@ -446,7 +446,7 @@ final class StudioViewModel: ObservableObject {
         errorMessage = nil
 
         let folder = store.audioFolder(for: snapshot.id)
-        let fileName = "Mixdown-\\(UUID().uuidString).wav"
+        let fileName = "Mixdown-\(UUID().uuidString).wav"
         let destination = store.folder(for: snapshot.id)
             .appendingPathComponent(fileName)
 
@@ -461,7 +461,7 @@ final class StudioViewModel: ObservableObject {
                 }.value
                 mixdownURL = destination
             } catch {
-                errorMessage = "خروجی میکس ناموفق بود: \\(error.localizedDescription)"
+                errorMessage = "خروجی میکس ناموفق بود: \(error.localizedDescription)"
             }
             isExportingMixdown = false
         }
