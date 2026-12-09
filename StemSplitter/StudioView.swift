@@ -12,6 +12,7 @@ struct StudioView: View {
     @State private var scrub = 0.0
     @State private var scrubbing = false
     @State private var showAddAudioPicker = false
+    @State private var editingClip: ClipEditorTarget?
 
     var body: some View {
         if let project = studio.project {
@@ -62,11 +63,27 @@ struct StudioView: View {
                         },
                         onDelete: {
                             studio.deleteTrack(track.id)
+                        },
+                        onEditClip: {
+                            if let clip = track.clips.first {
+                                editingClip = ClipEditorTarget(trackID: track.id, clip: clip)
+                            }
                         }
                     )
                 }
 
                 masterCard(project)
+            }
+            .sheet(item: $editingClip) { target in
+                ClipEditorSheet(clip: target.clip) { start, sourceOffset, length in
+                    studio.updateClip(
+                        trackID: target.trackID,
+                        clipID: target.clip.id,
+                        startSeconds: start,
+                        sourceOffsetSeconds: sourceOffset,
+                        lengthSeconds: length
+                    )
+                }
             }
             .fileImporter(
                 isPresented: $showAddAudioPicker,
@@ -383,6 +400,7 @@ struct TrackRowView: View {
     let onSolo: () -> Void
     let onRename: () -> Void
     let onDelete: () -> Void
+    let onEditClip: () -> Void
 
     private var color: Color {
         Color(hex: track.colorHex)
@@ -414,6 +432,14 @@ struct TrackRowView: View {
                 )
 
                 Menu {
+                    if !track.clips.isEmpty {
+                        Button(
+                            "ویرایش و برش کلیپ",
+                            systemImage: "scissors",
+                            action: onEditClip
+                        )
+                    }
+
                     Button(
                         "تغییر نام",
                         systemImage: "pencil",
@@ -495,6 +521,66 @@ struct TrackRowView: View {
             .buttonStyle(.bordered)
             .tint(on ? Theme.accent : .gray)
             .controlSize(.small)
+    }
+}
+
+private struct ClipEditorTarget: Identifiable {
+    let trackID: UUID
+    let clip: Clip
+    var id: UUID { clip.id }
+}
+
+private struct ClipEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var startText: String
+    @State private var sourceOffsetText: String
+    @State private var lengthText: String
+    let onSave: (Double, Double, Double) -> Void
+
+    init(clip: Clip, onSave: @escaping (Double, Double, Double) -> Void) {
+        _startText = State(initialValue: String(format: "%.3f", Double(clip.startFrame) / Project.sampleRate))
+        _sourceOffsetText = State(initialValue: String(format: "%.3f", Double(clip.sourceOffsetFrame) / Project.sampleRate))
+        _lengthText = State(initialValue: String(format: "%.3f", Double(clip.lengthFrames) / Project.sampleRate))
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("زمان‌بندی (ثانیه)") {
+                    TextField("شروع روی تایم‌لاین", text: $startText)
+                        .keyboardType(.decimalPad)
+                    TextField("برش از ابتدای فایل", text: $sourceOffsetText)
+                        .keyboardType(.decimalPad)
+                    TextField("مدت کلیپ", text: $lengthText)
+                        .keyboardType(.decimalPad)
+                }
+                Section {
+                    Text("شروع، محل قرارگیری کلیپ روی تایم‌لاین است. برش ابتدا و مدت، بخش شنیده‌شده از فایل اصلی را تعیین می‌کنند.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("ویرایش کلیپ")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("لغو") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("ذخیره") {
+                        guard let start = Double(startText),
+                              let source = Double(sourceOffsetText),
+                              let length = Double(lengthText),
+                              start.isFinite, source.isFinite, length.isFinite,
+                              start >= 0, source >= 0, length > 0 else { return }
+                        onSave(start, source, length)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 
