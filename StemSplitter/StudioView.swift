@@ -467,27 +467,29 @@ struct TrackRowView: View {
 
                 Menu {
                     if !track.clips.isEmpty {
-                        ForEach(track.clips) { clip in
+                        ForEach(Array(track.clips.enumerated()), id: \.element.id) { index, clip in
+                            let clipNumber = index + 1
+
                             Button(
-                                "ویرایش کلیپ \((track.clips.firstIndex(where: { $0.id == clip.id }) ?? 0) + 1)",
+                                "ویرایش کلیپ \(clipNumber)",
                                 systemImage: "scissors"
                             ) {
                                 onEditClip(clip)
                             }
                             Button(
-                                "تقسیم در محل نشانگر پخش",
+                                "تقسیم کلیپ \(clipNumber) در نشانگر پخش",
                                 systemImage: "scissors"
                             ) {
                                 onSplitClip(clip)
                             }
                             Button(
-                                "تکثیر کلیپ",
+                                "تکثیر کلیپ \(clipNumber)",
                                 systemImage: "plus.square.on.square"
                             ) {
                                 onDuplicateClip(clip)
                             }
                             Button(
-                                "حذف کلیپ",
+                                "حذف کلیپ \(clipNumber)",
                                 systemImage: "trash",
                                 role: .destructive
                             ) {
