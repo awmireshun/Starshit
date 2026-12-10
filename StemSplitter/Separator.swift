@@ -36,6 +36,17 @@ final class Separator {
             throw SeparatorError.invalidAudio
         }
 
+        // Most music files already decode to non-interleaved 44.1 kHz Float32.
+        // Read those incrementally so a second full-length AVAudioPCMBuffer is
+        // not allocated alongside the arrays required by the separation model.
+        let inputFormat = file.processingFormat
+        if inputFormat.sampleRate == sampleRate,
+           inputFormat.channelCount == 2,
+           inputFormat.commonFormat == .pcmFormatFloat32,
+           !inputFormat.isInterleaved {
+            return try decodeFloatStereoInChunks(file)
+        }
+
         let targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: sampleRate,
@@ -104,6 +115,51 @@ final class Separator {
             Array(UnsafeBufferPointer(start: channels[0], count: count)),
             Array(UnsafeBufferPointer(start: channels[1], count: count))
         )
+    }
+
+    private static func decodeFloatStereoInChunks(
+        _ file: AVAudioFile
+    ) throws -> (left: [Float], right: [Float]) {
+        let chunkSize: AVAudioFrameCount = 16_384
+        var left: [Float] = []
+        var right: [Float] = []
+
+        while file.framePosition < file.length {
+            let remaining = file.length - file.framePosition
+            let requested = AVAudioFrameCount(
+                min(Int64(chunkSize), remaining)
+            )
+
+            guard let buffer = AVAudioPCMBuffer(
+                pcmFormat: file.processingFormat,
+                frameCapacity: requested
+            ) else {
+                throw SeparatorError.decode("ساخت بافر خواندن آهنگ ناموفق بود.")
+            }
+
+            try file.read(into: buffer, frameCount: requested)
+
+            guard buffer.frameLength > 0,
+                  let channels = buffer.floatChannelData else {
+                break
+            }
+
+            let count = Int(buffer.frameLength)
+            left.append(contentsOf: UnsafeBufferPointer(
+                start: channels[0],
+                count: count
+            ))
+            right.append(contentsOf: UnsafeBufferPointer(
+                start: channels[1],
+                count: count
+            ))
+        }
+
+        guard !left.isEmpty, left.count == right.count else {
+            throw SeparatorError.invalidAudio
+        }
+
+        return (left, right)
     }
 
     // MARK: - WAV output
