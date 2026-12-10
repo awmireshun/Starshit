@@ -134,7 +134,11 @@ final class TakeWriter: @unchecked Sendable {
             forHostTime: when.hostTime
         )
 
-        guard timestamp >= start else {
+        let skippedFrames = timestamp < start
+            ? Int(ceil((start - timestamp) * inputFormat.sampleRate))
+            : 0
+
+        guard skippedFrames < Int(source.frameLength) else {
             condition.unlock()
             return
         }
@@ -166,14 +170,18 @@ final class TakeWriter: @unchecked Sendable {
 
         let destination = inputSlots[index]
 
-        guard copyBuffer(source, into: destination) else {
+        guard copyBuffer(
+            source,
+            into: destination,
+            skippingFrames: skippedFrames
+        ) else {
             slotInUse[index] = false
             registerFailureLocked("کپی بافر ورودی ناموفق بود.")
             condition.unlock()
             return
         }
 
-        updateMeterLocked(source)
+        updateMeterLocked(source, skippingFrames: skippedFrames)
 
         // Enqueue while holding the same lock used by finish().
         // This preserves the exact order in which buffers are accepted.
@@ -186,7 +194,8 @@ final class TakeWriter: @unchecked Sendable {
 
     private func copyBuffer(
         _ source: AVAudioPCMBuffer,
-        into destination: AVAudioPCMBuffer
+        into destination: AVAudioPCMBuffer,
+        skippingFrames: Int
     ) -> Bool {
 
         let sourceList = UnsafeMutableAudioBufferListPointer(
@@ -197,9 +206,14 @@ final class TakeWriter: @unchecked Sendable {
             destination.mutableAudioBufferList
         )
 
-        guard sourceList.count == destinationList.count else {
+        guard sourceList.count == destinationList.count,
+              skippingFrames >= 0,
+              skippingFrames < Int(source.frameLength) else {
             return false
         }
+
+        let sourceFrames = Int(source.frameLength)
+        let framesToCopy = sourceFrames - skippingFrames
 
         for index in 0..<sourceList.count {
             let sourceBuffer = sourceList[index]
@@ -208,22 +222,38 @@ final class TakeWriter: @unchecked Sendable {
             let byteCount = Int(sourceBuffer.mDataByteSize)
 
             guard byteCount > 0,
-                  byteCount <= Int(destinationBuffer.mDataByteSize),
+                  byteCount % sourceFrames == 0,
                   let sourceData = sourceBuffer.mData,
                   let destinationData = destinationBuffer.mData else {
                 return false
             }
 
-            memcpy(destinationData, sourceData, byteCount)
+            let bytesPerFrame = byteCount / sourceFrames
+            let sourceOffset = skippingFrames * bytesPerFrame
+            let copyByteCount = framesToCopy * bytesPerFrame
 
-            destinationList[index].mDataByteSize = UInt32(byteCount)
+            guard copyByteCount > 0,
+                  copyByteCount <= Int(destinationBuffer.mDataByteSize) else {
+                return false
+            }
+
+            memcpy(
+                destinationData,
+                sourceData.advanced(by: sourceOffset),
+                copyByteCount
+            )
+
+            destinationList[index].mDataByteSize = UInt32(copyByteCount)
         }
 
-        destination.frameLength = source.frameLength
+        destination.frameLength = AVAudioFrameCount(framesToCopy)
         return true
     }
 
-    private func updateMeterLocked(_ buffer: AVAudioPCMBuffer) {
+    private func updateMeterLocked(
+        _ buffer: AVAudioPCMBuffer,
+        skippingFrames: Int
+    ) {
         guard buffer.format.commonFormat == .pcmFormatFloat32,
               let channels = buffer.floatChannelData else {
             return
@@ -241,7 +271,7 @@ final class TakeWriter: @unchecked Sendable {
         var samples = 0
 
         for channel in 0..<channelCount {
-            for frame in 0..<count {
+            for frame in skippingFrames..<count {
                 let value = channels[channel][frame]
                 let magnitude = abs(value)
 
