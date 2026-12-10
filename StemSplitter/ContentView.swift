@@ -201,11 +201,11 @@ struct ContentView: View {
                 VStack(spacing: 16) {
 
                     if !vm.isReady {
-                        Image("Logo")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 240)
-                            .blendMode(.screen)
+                        Image(systemName: "waveform")
+                            .font(.system(size: 96, weight: .light))
+                            .foregroundStyle(Theme.accent)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 180)
                     }
 
                     switch vm.phase {
