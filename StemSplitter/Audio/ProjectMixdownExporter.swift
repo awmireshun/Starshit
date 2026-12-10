@@ -120,10 +120,13 @@ enum ProjectMixdownExporter {
                     }
                 }
     
+                // Keep Float32 headroom instead of hard-clipping the mix.
+                // Users can lower the master or normalize/limit the exported
+                // file later without the irreversible distortion of clipping.
                 let master = project.masterVolume
                 for index in 0..<Int(frameCount) {
-                    left[index] = max(-1, min(1, left[index] * master))
-                    right[index] = max(-1, min(1, right[index] * master))
+                    left[index] *= master
+                    right[index] *= master
                 }
     
                 try output.write(from: mixed)
