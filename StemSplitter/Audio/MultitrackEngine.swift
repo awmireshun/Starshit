@@ -582,9 +582,7 @@ final class MultitrackEngine: ObservableObject {
 
             if let take = writer, take.writeFailures > 0 {
                 Task { @MainActor in
-                    if let finished = await self.stopRecording() {
-                        self.onTakeFinished?(finished)
-                    }
+                    _ = await self.stopRecording()
                 }
             }
         } else if position >= durationSeconds + 0.05 {
@@ -769,7 +767,11 @@ final class MultitrackEngine: ObservableObject {
         }
 
         let task = Task<RecordedTake?, Never> { @MainActor in
-            await self.performStopRecording()
+            let take = await self.performStopRecording()
+            if let take {
+                self.onTakeFinished?(take)
+            }
+            return take
         }
 
         finalizationTask = task
@@ -1051,17 +1053,12 @@ final class MultitrackEngine: ObservableObject {
                 try load(project: project, audioFolder: audioFolder)
             }
 
-            if let take = finished {
-                onTakeFinished?(take)
+            if finished != nil {
                 message = "سرویس صدای سیستم ریست شد؛ ضبط تا همین‌جا ذخیره شد. دوباره پخش یا ضبط کن."
             } else {
                 message = "سرویس صدای سیستم ریست شد. گراف صدا بازسازی شد؛ دوباره پخش یا ضبط کن."
             }
         } catch {
-            if let take = finished {
-                onTakeFinished?(take)
-            }
-
             message = "سرویس صدای سیستم ریست شد و بازیابی ناموفق بود: \(error.localizedDescription)"
         }
     }
@@ -1073,8 +1070,7 @@ final class MultitrackEngine: ObservableObject {
         }
 
         if isRecording || writer != nil {
-            if let take = await stopRecording() {
-                onTakeFinished?(take)
+            if await stopRecording() != nil {
                 message = reason + "؛ ضبط تا همین‌جا ذخیره شد."
             } else {
                 message = reason

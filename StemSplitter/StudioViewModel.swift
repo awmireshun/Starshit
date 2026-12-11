@@ -110,9 +110,7 @@ final class StudioViewModel: ObservableObject {
         // starting a new one. Do not leave a previous Take writing while
         // the next song/project is being opened.
         if engine.isRecording || engine.isFinalizingRecording {
-            if let take = await engine.stopRecording() {
-                add(take: take)
-            }
+            _ = await engine.stopRecording()
         }
 
         engine.stop()
@@ -138,9 +136,7 @@ final class StudioViewModel: ObservableObject {
         Task {
             do {
                 if engine.isRecording {
-                    if let take = await engine.stopRecording() {
-                        add(take: take)
-                    }
+                    _ = await engine.stopRecording()
                 } else {
                     try await engine.startRecording()
                 }
