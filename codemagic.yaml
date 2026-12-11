@@ -1,0 +1,56 @@
+workflows:
+  starshit-music-ios:
+    name: Starshit Music — Native iOS
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      vars:
+        APP_SCHEME: StarshitMusic
+    scripts:
+      - name: Check toolchain
+        script: |
+          xcodebuild -version
+          swift --version
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+      - name: Generate Xcode project
+        script: |
+          xcodegen generate
+      - name: Resolve Swift packages
+        script: |
+          xcodebuild -resolvePackageDependencies \
+            -project StarshitMusic.xcodeproj \
+            -scheme "$APP_SCHEME"
+      - name: Build native iPhone app (unsigned)
+        script: |
+          xcodebuild \
+            -project StarshitMusic.xcodeproj \
+            -scheme "$APP_SCHEME" \
+            -sdk iphoneos \
+            -configuration Debug \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Package app artifact
+        script: |
+          APP_PATH="build/Build/Products/Debug-iphoneos/StarshitMusic.app"
+          test -d "$APP_PATH"
+          mkdir -p artifacts
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" artifacts/StarshitMusic-unsigned-app.zip
+      - name: Run unit tests
+        script: |
+          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[d for group in data["devices"].values() for d in group if d["isAvailable"] and d["name"].startswith("iPhone")]; print(devices[0]["udid"] if devices else "")')
+          test -n "$DEVICE_ID"
+          xcodebuild \
+            -project StarshitMusic.xcodeproj \
+            -scheme "$APP_SCHEME" \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            test
+    artifacts:
+      - artifacts/Starshit-unsigned-app.zip
+      - build/Build/Products/Debug-iphoneos/StarshitMusic.app/**
+      - /tmp/xcodebuild_logs/*.log
