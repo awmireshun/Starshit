@@ -15,6 +15,7 @@ final class AppViewModel: ObservableObject {
 
     @Published var phase: Phase = .idle
     @Published var lastProject: Project?
+    @Published var savedProjects: [Project] = []
 
     let studio = StudioViewModel()
 
@@ -22,7 +23,12 @@ final class AppViewModel: ObservableObject {
     private var isSeparating = false
 
     init() {
-        lastProject = ProjectStore.shared.lastProject()
+        refreshProjects()
+    }
+
+    func refreshProjects() {
+        savedProjects = ProjectStore.shared.allProjects()
+        lastProject = savedProjects.first
     }
 
     var isReady: Bool {
@@ -31,9 +37,12 @@ final class AppViewModel: ObservableObject {
     }
 
     func openLast() {
-        guard !isSeparating,
-              let project = lastProject else { return }
+        guard let project = lastProject else { return }
+        openProject(project)
+    }
 
+    func openProject(_ project: Project) {
+        guard !isSeparating else { return }
         do {
             try studio.open(project)
             phase = .ready
@@ -47,7 +56,7 @@ final class AppViewModel: ObservableObject {
 
         Task { @MainActor in
             await studio.stopEverything()
-            lastProject = ProjectStore.shared.lastProject()
+            refreshProjects()
             phase = .idle
         }
     }
@@ -168,7 +177,7 @@ final class AppViewModel: ObservableObject {
                 stemURLs: urls
             )
 
-            lastProject = ProjectStore.shared.lastProject()
+            refreshProjects()
             phase = .ready
 
         } catch {
@@ -280,19 +289,39 @@ struct ContentView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
 
-            if let last = vm.lastProject {
+            if !vm.savedProjects.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("پروژه‌های ذخیره‌شده")
+                        .font(.subheadline.weight(.semibold))
 
-                Button {
-                    vm.openLast()
-                } label: {
-                    Label(
-                        "ادامه پروژه: \(last.name)",
-                        systemImage: "folder"
-                    )
-                    .frame(maxWidth: .infinity)
+                    ForEach(Array(vm.savedProjects.prefix(10))) { project in
+                        Button {
+                            vm.openProject(project)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(project.name)
+                                        .lineLimit(1)
+                                    Text("BPM \(Int(project.bpm)) · \(project.tracks.count) تراک")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if vm.savedProjects.count > 10 {
+                        Text("۱۰ پروژهٔ اخیر نمایش داده شده‌اند.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding()

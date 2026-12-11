@@ -114,38 +114,31 @@ final class ProjectStore {
         )
     }
 
-    func lastProject() -> Project? {
-
+    func allProjects() -> [Project] {
         guard let directories = try? fm.contentsOfDirectory(
             at: root,
             includingPropertiesForKeys: nil
         ) else {
-            return nil
+            return []
         }
 
         let candidates: [(URL, Date)] = directories.compactMap { directory in
-
             let json = directory.appendingPathComponent("project.json")
-
             guard let date = (
-                try? json.resourceValues(
-                    forKeys: [.contentModificationDateKey]
-                )
+                try? json.resourceValues(forKeys: [.contentModificationDateKey])
             )?.contentModificationDate else {
                 return nil
             }
-
             return (json, date)
         }
 
-        for (url, _) in candidates.sorted(by: { $0.1 > $1.1 }) {
+        return candidates
+            .sorted { $0.1 > $1.1 }
+            .compactMap { try? load(url: $0.0) }
+    }
 
-            if let project = try? load(url: url) {
-                return project
-            }
-        }
-
-        return nil
+    func lastProject() -> Project? {
+        allProjects().first
     }
 
     func importAudio(
