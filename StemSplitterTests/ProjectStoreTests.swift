@@ -7,7 +7,7 @@ final class ProjectStoreTests: XCTestCase {
         let store = try makeStore()
         defer { try? FileManager.default.removeItem(at: store.root) }
         let project = try store.createProject(
-            name: "Store test \\(UUID().uuidString)"
+            name: "Store test \(UUID().uuidString)"
         )
         defer {
             try? store.deleteProjectFiles(project.id)
