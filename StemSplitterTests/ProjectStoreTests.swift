@@ -33,4 +33,32 @@ final class ProjectStoreTests: XCTestCase {
             )
         )
     }
+    func testAllProjectsSkipsCorruptNewestProjectAndFindsLatestValidOne() throws {
+        let store = ProjectStore.shared
+        let valid = try store.createProject(
+            name: "Library valid \(UUID().uuidString)"
+        )
+        let corrupt = try store.createProject(
+            name: "Library corrupt \(UUID().uuidString)"
+        )
+        defer {
+            try? store.deleteProjectFiles(valid.id)
+            try? store.deleteProjectFiles(corrupt.id)
+        }
+
+        let corruptURL = store.folder(for: corrupt.id)
+            .appendingPathComponent("project.json")
+        try Data("not valid json".utf8).write(to: corruptURL)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: 10)],
+            ofItemAtPath: corruptURL.path
+        )
+
+        let projects = store.allProjects()
+
+        XCTAssertFalse(projects.contains(where: { $0.id == corrupt.id }))
+        XCTAssertTrue(projects.contains(where: { $0.id == valid.id }))
+        XCTAssertEqual(store.lastProject()?.id, valid.id)
+    }
+
 }
