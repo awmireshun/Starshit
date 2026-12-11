@@ -541,7 +541,9 @@ final class StudioViewModel: ObservableObject {
         )
 
         // Persist the finished recording before touching the live audio graph.
-        // A temporary audio-session failure must not discard an otherwise valid Take.
+        // Cancel any older debounced snapshot so it cannot overwrite this Take.
+        saveTask?.cancel()
+        saveTask = nil
         invalidateMixdown()
         project = updated
 
