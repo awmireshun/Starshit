@@ -13,7 +13,7 @@ final class StudioViewModel: ObservableObject {
 
     let engine = MultitrackEngine()
     private let store = ProjectStore.shared
-    private var saveTask: Task<Void, Never>?
+    private var saveTasks: [UUID: Task<Void, Never>] = [:]
 
     private static let stemColors: [Stem: UInt32] = [
         .vocals: 0xF66C3F,
@@ -245,7 +245,8 @@ final class StudioViewModel: ObservableObject {
                     )
                 )
 
-                saveTask?.cancel()
+                saveTasks[targetProjectID]?.cancel()
+                saveTasks[targetProjectID] = nil
 
                 do {
                     try engine.load(
@@ -566,6 +567,8 @@ final class StudioViewModel: ObservableObject {
         project = p
 
         if saveNow {
+            saveTasks[p.id]?.cancel()
+            saveTasks[p.id] = nil
             do {
                 try store.save(p)
             } catch {
@@ -589,25 +592,32 @@ final class StudioViewModel: ObservableObject {
     // MARK: Autosave
 
     private func scheduleSave() {
-        saveTask?.cancel()
+        guard let snapshot = project else { return }
 
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(
-                nanoseconds: 600_000_000
-            )
+        saveTasks[snapshot.id]?.cancel()
+        saveTasks[snapshot.id] = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 600_000_000)
+            } catch {
+                return
+            }
 
             guard !Task.isCancelled,
-                  let self,
-                  let p = self.project else {
+                  let self else {
                 return
             }
 
             do {
-                try self.store.save(p)
+                // Capture the exact project version that triggered this save.
+                // A later project switch must not redirect this write to a
+                // different project or discard the previous project's edits.
+                try self.store.save(snapshot)
             } catch {
-                guard self.project?.id == p.id else { return }
-                self.errorMessage = "ذخیره خودکار پروژه ناموفق بود: \(error.localizedDescription)"
+                guard self.project?.id == snapshot.id else { return }
+                self.errorMessage = "ذخیره خودکار پروژه ناموفق بود: \\(error.localizedDescription)"
             }
+
+            self.saveTasks[snapshot.id] = nil
         }
     }
 
