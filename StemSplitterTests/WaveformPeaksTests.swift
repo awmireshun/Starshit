@@ -21,26 +21,28 @@ final class WaveformPeaksTests: XCTestCase {
         )!
         let frameCount = 1_500
 
-        let file = try AVAudioFile(
-            forWriting: url,
-            settings: format.settings,
-            commonFormat: .pcmFormatFloat32,
-            interleaved: false
-        )
-        let buffer = AVAudioPCMBuffer(
-            pcmFormat: format,
-            frameCapacity: AVAudioFrameCount(frameCount)
-        )!
-        buffer.frameLength = AVAudioFrameCount(frameCount)
+        do {
+            let file = try AVAudioFile(
+                forWriting: url,
+                settings: format.settings,
+                commonFormat: .pcmFormatFloat32,
+                interleaved: false
+            )
+            let buffer = AVAudioPCMBuffer(
+                pcmFormat: format,
+                frameCapacity: AVAudioFrameCount(frameCount)
+            )!
+            buffer.frameLength = AVAudioFrameCount(frameCount)
 
-        let channels = buffer.floatChannelData!
-        for frame in 0..<frameCount {
-            channels[0][frame] = frame < 1_024 ? 0.2 : 0.3
-            channels[1][frame] = frame < 1_024 ? 0.1 : 0.4
+            let channels = buffer.floatChannelData!
+            for frame in 0..<frameCount {
+                channels[0][frame] = frame < 1_024 ? 0.2 : 0.3
+                channels[1][frame] = frame < 1_024 ? 0.1 : 0.4
+            }
+            channels[1][300] = -0.7
+            channels[0][1_499] = -0.8
+            try file.write(from: buffer)
         }
-        channels[1][300] = -0.7
-        channels[0][1_499] = -0.8
-        try file.write(from: buffer)
 
         let peaks = try WaveformPeaks.compute(url: url)
 
