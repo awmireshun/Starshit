@@ -85,15 +85,26 @@ final class Separator {
         var supplied = false
         var conversionError: NSError?
 
-        converter.convert(to: output, error: &conversionError) { _, status in
+        let conversionStatus = converter.convert(
+            to: output,
+            error: &conversionError
+        ) { _, status in
             if supplied {
-                status.pointee = .noDataNow
+                // The complete source file is already in memory. Signal EOF
+                // so the converter can flush its resampling/filter tail.
+                status.pointee = .endOfStream
                 return nil
             }
 
             supplied = true
             status.pointee = .haveData
             return source
+        }
+
+        if conversionStatus == .error {
+            throw SeparatorError.decode(
+                conversionError?.localizedDescription ?? "تبدیل صدای ورودی ناموفق بود."
+            )
         }
 
         if let conversionError {
