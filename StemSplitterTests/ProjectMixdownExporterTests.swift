@@ -128,6 +128,89 @@ final class ProjectMixdownExporterTests: XCTestCase {
         XCTAssertEqual(samples.right[3], 0.2, accuracy: 0.0001)
     }
 
+    func testMutedTrackIsExcludedWhenNoTrackIsSolo() throws {
+        let folder = try makeTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let mutedAsset = try makeAsset(
+            folder: folder, fileName: "muted.wav",
+            left: [0.8, 0.8], right: [0.8, 0.8]
+        )
+        let audibleAsset = try makeAsset(
+            folder: folder, fileName: "audible.wav",
+            left: [0.3, 0.3], right: [0.3, 0.3]
+        )
+        let mutedTrack = Track(
+            name: "Muted", kind: .stem, colorHex: 0,
+            isMuted: true,
+            clips: [Clip(assetID: mutedAsset.id, startFrame: 0, lengthFrames: 2)]
+        )
+        let audibleTrack = Track(
+            name: "Audible", kind: .stem, colorHex: 0,
+            clips: [Clip(assetID: audibleAsset.id, startFrame: 0, lengthFrames: 2)]
+        )
+        let project = Project(
+            name: "Mute",
+            assets: [mutedAsset, audibleAsset],
+            tracks: [mutedTrack, audibleTrack]
+        )
+
+        let output = folder.appendingPathComponent("mute.wav")
+        try ProjectMixdownExporter.export(
+            project: project,
+            audioFolder: folder,
+            destination: output
+        )
+        let samples = try readSamples(output)
+
+        XCTAssertEqual(samples.left[0], 0.3, accuracy: 0.0001)
+        XCTAssertEqual(samples.right[0], 0.3, accuracy: 0.0001)
+    }
+
+    func testClipTimelineStartAndPositiveSourceOffsetAreApplied() throws {
+        let folder = try makeTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let asset = try makeAsset(
+            folder: folder,
+            fileName: "source.wav",
+            left: [0.1, 0.2, 0.3, 0.4],
+            right: [0.1, 0.2, 0.3, 0.4]
+        )
+        let track = Track(
+            name: "Edited clip", kind: .stem, colorHex: 0,
+            clips: [
+                Clip(
+                    assetID: asset.id,
+                    startFrame: 2,
+                    sourceOffsetFrame: 1,
+                    lengthFrames: 2
+                )
+            ]
+        )
+        let project = Project(
+            name: "Clip offsets",
+            assets: [asset],
+            tracks: [track]
+        )
+
+        let output = folder.appendingPathComponent("clip-offset.wav")
+        try ProjectMixdownExporter.export(
+            project: project,
+            audioFolder: folder,
+            destination: output
+        )
+        let samples = try readSamples(output)
+
+        XCTAssertEqual(samples.left.count, 4)
+        XCTAssertEqual(samples.left[0], 0, accuracy: 0.0001)
+        XCTAssertEqual(samples.left[1], 0, accuracy: 0.0001)
+        XCTAssertEqual(samples.left[2], 0.2, accuracy: 0.0001)
+        XCTAssertEqual(samples.left[3], 0.3, accuracy: 0.0001)
+        XCTAssertEqual(samples.right[2], 0.2, accuracy: 0.0001)
+        XCTAssertEqual(samples.right[3], 0.3, accuracy: 0.0001)
+    }
+
     private func makeTemporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("StarshitMixdown-\(UUID().uuidString)", isDirectory: true)
