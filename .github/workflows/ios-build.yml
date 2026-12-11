@@ -80,3 +80,11 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             test
+
+      - name: Upload unsigned iOS app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StarshitMusic-unsigned-iOS-app
+          path: artifacts/StarshitMusic-unsigned-app.zip
+          if-no-files-found: error
+          retention-days: 14
