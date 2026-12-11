@@ -15,23 +15,26 @@ enum StoreError: LocalizedError {
 
 final class ProjectStore {
 
-    static let shared = ProjectStore()
-
-    private let fm = FileManager.default
-
-    let root: URL
-
-    private init() {
-        let documents = fm.urls(
+    static let shared: ProjectStore = {
+        let documents = FileManager.default.urls(
             for: .documentDirectory,
             in: .userDomainMask
         )[0]
-
-        root = documents.appendingPathComponent(
-            "Projects",
-            isDirectory: true
+        return ProjectStore(
+            root: documents.appendingPathComponent(
+                "Projects",
+                isDirectory: true
+            )
         )
+    }()
 
+    private let fm: FileManager
+    let root: URL
+
+    /// Injectable root keeps storage tests isolated from the user's real projects.
+    init(root: URL, fileManager: FileManager = .default) {
+        self.fm = fileManager
+        self.root = root
         try? fm.createDirectory(
             at: root,
             withIntermediateDirectories: true

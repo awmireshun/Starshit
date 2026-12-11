@@ -4,7 +4,8 @@ import XCTest
 
 final class ProjectStoreTests: XCTestCase {
     func testCreateSaveAndReloadProjectPreservesSettings() throws {
-        let store = ProjectStore.shared
+        let store = try makeStore()
+        defer { try? FileManager.default.removeItem(at: store.root) }
         let project = try store.createProject(
             name: "Store test \\(UUID().uuidString)"
         )
@@ -34,7 +35,8 @@ final class ProjectStoreTests: XCTestCase {
         )
     }
     func testAllProjectsSkipsCorruptNewestProjectAndFindsLatestValidOne() throws {
-        let store = ProjectStore.shared
+        let store = try makeStore()
+        defer { try? FileManager.default.removeItem(at: store.root) }
         let valid = try store.createProject(
             name: "Library valid \(UUID().uuidString)"
         )
@@ -59,6 +61,15 @@ final class ProjectStoreTests: XCTestCase {
         XCTAssertFalse(projects.contains(where: { $0.id == corrupt.id }))
         XCTAssertTrue(projects.contains(where: { $0.id == valid.id }))
         XCTAssertEqual(store.lastProject()?.id, valid.id)
+    }
+
+    private func makeStore() throws -> ProjectStore {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(
+                "StarshitProjectStore-\(UUID().uuidString)",
+                isDirectory: true
+            )
+        return ProjectStore(root: root)
     }
 
 }
