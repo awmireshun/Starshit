@@ -132,10 +132,12 @@ final class Separator {
         _ file: AVAudioFile
     ) throws -> (left: [Float], right: [Float]) {
         let chunkSize: AVAudioFrameCount = 16_384
+        let expectedFrames = file.length
+        var processedFrames: AVAudioFramePosition = 0
         var left: [Float] = []
         var right: [Float] = []
 
-        while file.framePosition < file.length {
+        while file.framePosition < expectedFrames {
             let remaining = file.length - file.framePosition
             let requested = AVAudioFrameCount(
                 min(Int64(chunkSize), remaining)
@@ -152,10 +154,14 @@ final class Separator {
 
             guard buffer.frameLength > 0,
                   let channels = buffer.floatChannelData else {
-                break
+                throw SeparatorError.decode(
+                    "فایل صوتی پیش از خواندن تمام فریم‌های مورد انتظار تمام شد."
+                )
             }
 
             let count = Int(buffer.frameLength)
+            processedFrames += AVAudioFramePosition(count)
+
             left.append(contentsOf: UnsafeBufferPointer(
                 start: channels[0],
                 count: count
@@ -166,8 +172,12 @@ final class Separator {
             ))
         }
 
-        guard !left.isEmpty, left.count == right.count else {
-            throw SeparatorError.invalidAudio
+        guard !left.isEmpty,
+              left.count == right.count,
+              processedFrames == expectedFrames else {
+            throw SeparatorError.decode(
+                "تعداد فریم‌های خوانده‌شده با طول فایل صوتی مطابقت ندارد."
+            )
         }
 
         return (left, right)
@@ -187,7 +197,11 @@ final class Separator {
             interleaved: false
         )!
 
-        let count = min(left.count, right.count)
+        guard left.count == right.count else {
+            throw SeparatorError.invalidAudio
+        }
+
+        let count = left.count
 
         guard count > 0,
               let buffer = AVAudioPCMBuffer(
