@@ -269,15 +269,14 @@ final class StudioViewModel: ObservableObject {
                     )
                 )
 
-                saveTask?.cancel()
-                saveTask = nil
-
                 do {
                     try engine.load(
                         project: updated,
                         audioFolder: store.audioFolder(for: updated.id)
                     )
                     try store.save(updated)
+                    saveTask?.cancel()
+                    saveTask = nil
                 } catch {
                     try? engine.load(
                         project: latest,
@@ -597,6 +596,7 @@ final class StudioViewModel: ObservableObject {
                 try store.save(p)
             } catch {
                 errorMessage = "ذخیره پروژه ناموفق بود: \(error.localizedDescription). فایل صوتی روی گوشی هست."
+                scheduleSave()
             }
         } else {
             scheduleSave()
