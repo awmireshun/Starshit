@@ -58,6 +58,15 @@ struct Project: Codable, Identifiable {
         assets.first { $0.id == id }
     }
 
+    /// Drops asset metadata that is no longer referenced by any timeline clip.
+    /// Source files are intentionally left on disk to avoid destructive deletion.
+    mutating func removeUnusedAssets() {
+        let referencedIDs = Set(
+            tracks.flatMap(\.clips).map(\.assetID)
+        )
+        assets.removeAll { !referencedIDs.contains($0.id) }
+    }
+
     func effectiveOffsetFrames(for clip: Clip) -> Int64 {
         guard let asset = asset(clip.assetID),
               asset.isRecording else {

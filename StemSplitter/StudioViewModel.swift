@@ -418,6 +418,7 @@ final class StudioViewModel: ObservableObject {
         }
 
         current.tracks[trackIndex].clips.remove(at: clipIndex)
+        current.removeUnusedAssets()
         mutate(structural: true) { $0 = current }
         errorMessage = nil
     }
@@ -433,6 +434,7 @@ final class StudioViewModel: ObservableObject {
 
         mutate(structural: true) {
             $0.tracks.removeAll { $0.id == id }
+            $0.removeUnusedAssets()
         }
     }
 

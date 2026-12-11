@@ -134,4 +134,53 @@ final class ProjectModelTests: XCTestCase {
 
         XCTAssertEqual(project.effectiveOffsetFrames(for: clip), 321)
     }
+    func testRemovingUnusedAssetsKeepsAssetsSharedByRemainingClips() {
+        let used = AudioAsset(id: UUID(), fileName: "used.wav", frames: 100)
+        let unused = AudioAsset(id: UUID(), fileName: "unused.wav", frames: 100)
+        let first = Track(
+            name: "First",
+            kind: .stem,
+            colorHex: 0xFFFFFF,
+            clips: [Clip(assetID: used.id, startFrame: 0, lengthFrames: 100)]
+        )
+        let second = Track(
+            name: "Second",
+            kind: .stem,
+            colorHex: 0xFFFFFF,
+            clips: [Clip(assetID: used.id, startFrame: 100, lengthFrames: 100)]
+        )
+        var project = Project(
+            name: "Shared asset",
+            assets: [used, unused],
+            tracks: [first, second]
+        )
+
+        project.tracks.removeFirst()
+        project.removeUnusedAssets()
+
+        XCTAssertEqual(project.assets.map(\.id), [used.id])
+        XCTAssertEqual(project.tracks.count, 1)
+    }
+
+    func testRemovingLastClipRemovesOnlyItsUnusedAssetMetadata() {
+        let used = AudioAsset(id: UUID(), fileName: "used.wav", frames: 100)
+        let other = AudioAsset(id: UUID(), fileName: "other.wav", frames: 100)
+        let track = Track(
+            name: "First",
+            kind: .stem,
+            colorHex: 0xFFFFFF,
+            clips: [Clip(assetID: used.id, startFrame: 0, lengthFrames: 100)]
+        )
+        var project = Project(
+            name: "Remove clip",
+            assets: [used, other],
+            tracks: [track]
+        )
+
+        project.tracks[0].clips.removeAll()
+        project.removeUnusedAssets()
+
+        XCTAssertEqual(project.assets.map(\.id), [other.id])
+    }
+
 }
