@@ -5,7 +5,7 @@ import XCTest
 final class WaveformPeaksTests: XCTestCase {
     func testComputesPeaksAcrossChannelsAndFinalPartialBin() throws {
         let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("StarshitWaveform-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("StarshitWaveform-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(
             at: folder,
             withIntermediateDirectories: true
