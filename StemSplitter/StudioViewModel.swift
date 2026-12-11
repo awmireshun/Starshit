@@ -82,6 +82,7 @@ final class StudioViewModel: ObservableObject {
         )
         if project?.id != p.id {
             peaks.removeAll()
+            mixdownURL = nil
         }
         project = p
         loadPeaks()
@@ -471,9 +472,17 @@ final class StudioViewModel: ObservableObject {
                         destination: destination
                     )
                 }.value
+
+                guard project?.id == snapshot.id else {
+                    try? FileManager.default.removeItem(at: destination)
+                    isExportingMixdown = false
+                    return
+                }
                 mixdownURL = destination
             } catch {
-                errorMessage = "خروجی میکس ناموفق بود: \(error.localizedDescription)"
+                if project?.id == snapshot.id {
+                    errorMessage = "خروجی میکس ناموفق بود: \(error.localizedDescription)"
+                }
             }
             isExportingMixdown = false
         }
