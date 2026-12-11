@@ -73,7 +73,7 @@ final class SeparatorDecodeTests: XCTestCase {
     }
     func testChunkedFloatStereoDecodePreservesExactFrameCountAndTail() throws {
         let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("StarshitChunkDecode-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("StarshitChunkDecode-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(
             at: folder,
             withIntermediateDirectories: true
@@ -122,7 +122,7 @@ final class SeparatorDecodeTests: XCTestCase {
 
     func testWriteWAVRejectsMismatchedStereoChannelLengths() throws {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("StarshitInvalidStereo-\\(UUID().uuidString).wav")
+            .appendingPathComponent("StarshitInvalidStereo-\(UUID().uuidString).wav")
 
         XCTAssertThrowsError(
             try Separator.writeWAV(
