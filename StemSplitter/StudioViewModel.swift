@@ -612,6 +612,7 @@ final class StudioViewModel: ObservableObject {
             try store.save(current)
         } catch {
             errorMessage = "ذخیره پروژه پیش از جابه‌جایی ناموفق بود: \(error.localizedDescription)"
+            scheduleSave()
             throw error
         }
     }
