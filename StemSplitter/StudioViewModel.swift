@@ -168,6 +168,7 @@ final class StudioViewModel: ObservableObject {
     /// Imports an audio file, normalizes it to the studio format and adds it as a new track.
     func addAudioTrack(from url: URL) {
         guard let current = project else { return }
+        let targetProjectID = current.id
         guard !engine.isRecording,
               !engine.isStartingRecording,
               !engine.isFinalizingRecording else {
@@ -202,15 +203,23 @@ final class StudioViewModel: ObservableObject {
                     try? FileManager.default.removeItem(at: normalizedURL)
                 }
 
+                // Decoding runs off the main actor. Re-read the project after
+                // the await so edits made during decoding are not overwritten.
+                guard let latest = project,
+                      latest.id == targetProjectID else {
+                    errorMessage = "پروژه هنگام پردازش فایل عوض شد؛ فایل اضافه نشد."
+                    return
+                }
+
                 let asset = try store.importAudio(
                     from: normalizedURL,
-                    projectID: current.id
+                    projectID: targetProjectID
                 )
-                let destination = store.audioFolder(for: current.id)
+                let destination = store.audioFolder(for: targetProjectID)
                     .appendingPathComponent(asset.fileName)
                 importedURL = destination
 
-                var updated = current
+                var updated = latest
                 updated.assets.append(asset)
                 updated.tracks.append(
                     Track(
@@ -237,8 +246,8 @@ final class StudioViewModel: ObservableObject {
                     try store.save(updated)
                 } catch {
                     try? engine.load(
-                        project: current,
-                        audioFolder: store.audioFolder(for: current.id)
+                        project: latest,
+                        audioFolder: store.audioFolder(for: latest.id)
                     )
                     throw error
                 }
