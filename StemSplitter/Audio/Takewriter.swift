@@ -447,8 +447,12 @@ final class TakeWriter: @unchecked Sendable {
     private func flushConverter() {
         guard let file else { return }
 
-        // End-of-stream allows AVAudioConverter to emit its remaining samples.
-        for _ in 0..<8 {
+        // Keep requesting output until the converter explicitly confirms
+        // end-of-stream. A temporarily empty output buffer is not proof that
+        // the resampler has emitted its complete tail.
+        var reachedEndOfStream = false
+
+        for _ in 0..<32 {
             guard let output = AVAudioPCMBuffer(
                 pcmFormat: outputFormat,
                 frameCapacity: 8192
@@ -499,9 +503,16 @@ final class TakeWriter: @unchecked Sendable {
                 }
             }
 
-            if status == .endOfStream || output.frameLength == 0 {
+            if status == .endOfStream {
+                reachedEndOfStream = true
                 break
             }
+        }
+
+        if !reachedEndOfStream {
+            condition.lock()
+            registerFailureLocked("پایان تبدیل نهایی صدای ضبط‌شده تأیید نشد.")
+            condition.unlock()
         }
     }
 
