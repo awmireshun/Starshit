@@ -1012,9 +1012,9 @@ final class MultitrackEngine: ObservableObject {
 
                 if hwIn.sampleRate <= 0 || hwIn.channelCount == 0 {
                     await pauseOrFinish(reason: "ورودی میکروفون در دسترس نیست")
+                } else {
+                    await pauseOrFinish(reason: "مسیر ورودی صدا عوض شد")
                 }
-
-                await pauseOrFinish(reason: "مسیر ورودی صدا عوض شد")
             }
 
         case .categoryChange, .override, .routeConfigurationChange:
