@@ -64,6 +64,56 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.effectiveOffsetFrames(for: clip), 541)
     }
 
+    func testProjectCodableRoundTripPreservesTimelineAndMixerState() throws {
+        let asset = AudioAsset(
+            id: UUID(),
+            fileName: "take.caf",
+            frames: 88_200,
+            isRecording: true,
+            latencyFrames: 128
+        )
+        let clip = Clip(
+            id: UUID(),
+            assetID: asset.id,
+            startFrame: 44_100,
+            sourceOffsetFrame: 256,
+            lengthFrames: 22_050
+        )
+        let track = Track(
+            name: "Lead vocal",
+            kind: .recording,
+            colorHex: 0xFF7A7A,
+            volume: 0.65,
+            pan: -0.35,
+            isMuted: true,
+            isSolo: false,
+            clips: [clip]
+        )
+        let project = Project(
+            id: UUID(),
+            name: "Persistence",
+            bpm: 96,
+            beatsPerBar: 3,
+            masterVolume: 0.8,
+            latencyOffsetMs: -4.5,
+            assets: [asset],
+            tracks: [track]
+        )
+
+        let data = try JSONEncoder().encode(project)
+        let decoded = try JSONDecoder().decode(Project.self, from: data)
+
+        XCTAssertEqual(decoded.id, project.id)
+        XCTAssertEqual(decoded.name, project.name)
+        XCTAssertEqual(decoded.bpm, project.bpm)
+        XCTAssertEqual(decoded.beatsPerBar, project.beatsPerBar)
+        XCTAssertEqual(decoded.masterVolume, project.masterVolume)
+        XCTAssertEqual(decoded.latencyOffsetMs, project.latencyOffsetMs)
+        XCTAssertEqual(decoded.assets, project.assets)
+        XCTAssertEqual(decoded.tracks, project.tracks)
+        XCTAssertEqual(decoded.tracks.first?.clips.first, clip)
+    }
+
     func testNonRecordingClipKeepsItsSourceOffset() {
         let asset = AudioAsset(
             id: UUID(),
