@@ -188,6 +188,7 @@ final class ProjectModelTests: XCTestCase {
         {
           "id": "11111111-1111-1111-1111-111111111111",
           "name": "Legacy project",
+          "createdAt": 1700000000.0,
           "assets": [
             {
               "id": "22222222-2222-2222-2222-222222222222",
@@ -214,11 +215,14 @@ final class ProjectModelTests: XCTestCase {
         }
         """
 
-        let project = try JSONDecoder().decode(
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let project = try decoder.decode(
             Project.self,
             from: Data(json.utf8)
         )
 
+        XCTAssertEqual(project.createdAt.timeIntervalSince1970, 1_700_000_000, accuracy: 0.001)
         XCTAssertEqual(project.bpm, 120)
         XCTAssertEqual(project.beatsPerBar, 4)
         XCTAssertEqual(project.masterVolume, 1)

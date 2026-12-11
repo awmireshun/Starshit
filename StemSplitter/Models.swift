@@ -139,7 +139,15 @@ extension Project {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         name = try values.decode(String.self, forKey: .name)
-        createdAt = try values.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        if let isoDate = try? values.decode(Date.self, forKey: .createdAt) {
+            createdAt = isoDate
+        } else if let legacyTimestamp = try? values.decode(Double.self, forKey: .createdAt),
+                  legacyTimestamp.isFinite {
+            // Earlier project files used JSONEncoder's default numeric Date format.
+            createdAt = Date(timeIntervalSince1970: legacyTimestamp)
+        } else {
+            createdAt = Date()
+        }
         bpm = try values.decodeIfPresent(Double.self, forKey: .bpm) ?? 120
         beatsPerBar = try values.decodeIfPresent(Int.self, forKey: .beatsPerBar) ?? 4
         masterVolume = try values.decodeIfPresent(Float.self, forKey: .masterVolume) ?? 1
