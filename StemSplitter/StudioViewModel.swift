@@ -89,9 +89,13 @@ final class StudioViewModel: ObservableObject {
     }
 
     func stopEverything() async {
-        if engine.isRecording,
-           let take = await engine.stopRecording() {
-            add(take: take)
+        // stopRecording() joins an in-flight finalization task as well as
+        // starting a new one. Do not leave a previous Take writing while
+        // the next song/project is being opened.
+        if engine.isRecording || engine.isFinalizingRecording {
+            if let take = await engine.stopRecording() {
+                add(take: take)
+            }
         }
 
         engine.stop()
