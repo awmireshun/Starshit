@@ -44,6 +44,10 @@ final class AppViewModel: ObservableObject {
 
     func openProject(_ project: Project) {
         guard !isSeparating else { return }
+
+        // Opening a project supersedes a pending "new song" transition.
+        operationGeneration &+= 1
+
         do {
             try studio.open(project)
             refreshProjects()
