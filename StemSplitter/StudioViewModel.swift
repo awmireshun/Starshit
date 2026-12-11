@@ -80,6 +80,9 @@ final class StudioViewModel: ObservableObject {
             project: p,
             audioFolder: store.audioFolder(for: p.id)
         )
+        if project?.id != p.id {
+            peaks.removeAll()
+        }
         project = p
         loadPeaks()
     }
@@ -568,7 +571,12 @@ final class StudioViewModel: ObservableObject {
                 return
             }
 
-            try? self.store.save(p)
+            do {
+                try self.store.save(p)
+            } catch {
+                guard self.project?.id == p.id else { return }
+                self.errorMessage = "ذخیره خودکار پروژه ناموفق بود: \(error.localizedDescription)"
+            }
         }
     }
 
@@ -577,7 +585,8 @@ final class StudioViewModel: ObservableObject {
     private func loadPeaks() {
         guard let p = project else { return }
 
-        let folder = store.audioFolder(for: p.id)
+        let projectID = p.id
+        let folder = store.audioFolder(for: projectID)
 
         for asset in p.assets where peaks[asset.id] == nil {
             let url = folder.appendingPathComponent(
@@ -588,9 +597,12 @@ final class StudioViewModel: ObservableObject {
             Task.detached(priority: .utility) { [weak self] in
                 do {
                     let result = try WaveformPeaks.compute(url: url)
-                    await self?.setPeaks(id, result)
+                    await self?.setPeaks(id, result, projectID: projectID)
                 } catch {
-                    await self?.setWaveformError(error.localizedDescription)
+                    await self?.setWaveformError(
+                        error.localizedDescription,
+                        projectID: projectID
+                    )
                 }
             }
         }
@@ -598,12 +610,18 @@ final class StudioViewModel: ObservableObject {
 
     private func setPeaks(
         _ id: UUID,
-        _ values: [Float]
+        _ values: [Float],
+        projectID: UUID
     ) {
+        guard project?.id == projectID,
+              project?.assets.contains(where: { $0.id == id }) == true else {
+            return
+        }
         peaks[id] = values
     }
 
-    private func setWaveformError(_ message: String) {
+    private func setWaveformError(_ message: String, projectID: UUID) {
+        guard project?.id == projectID else { return }
         errorMessage = "محاسبه شکل موج ناموفق بود: \(message)"
     }
 }
