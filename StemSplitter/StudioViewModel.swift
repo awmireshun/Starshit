@@ -265,19 +265,44 @@ final class StudioViewModel: ObservableObject {
                     )
                 )
 
+                // Cancel the previous debounce before committing the new snapshot.
+                // Persist first so a storage error cannot leave the live graph ahead
+                // of the project file on disk.
+                saveTask?.cancel()
+                saveTask = nil
+
+                do {
+                    try store.save(updated)
+                } catch {
+                    scheduleSave()
+                    throw error
+                }
+
                 do {
                     try engine.load(
                         project: updated,
                         audioFolder: store.audioFolder(for: updated.id)
                     )
-                    try store.save(updated)
-                    saveTask?.cancel()
-                    saveTask = nil
                 } catch {
-                    try? engine.load(
-                        project: latest,
-                        audioFolder: store.audioFolder(for: latest.id)
-                    )
+                    do {
+                        // load(project:) validates and opens every file before it
+                        // replaces the current graph, so a failed load leaves the
+                        // previous graph active. Restore the matching disk snapshot.
+                        try store.save(latest)
+                    } catch let rollbackError {
+                        // Keep retrying the previous in-memory project rather than
+                        // silently leaving disk and the open project out of sync.
+                        scheduleSave()
+                        throw NSError(
+                            domain: "StudioViewModel.AudioImport",
+                            code: 2,
+                            userInfo: [
+                                NSLocalizedDescriptionKey:
+                                    "افزودن فایل ناموفق بود: \(error.localizedDescription). " +
+                                    "بازگردانی فایل پروژه هم ناموفق بود: \(rollbackError.localizedDescription)"
+                            ]
+                        )
+                    }
                     throw error
                 }
 
