@@ -9,6 +9,7 @@ final class StudioViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var mixdownURL: URL?
     @Published private(set) var isExportingMixdown = false
+    private var mixdownGeneration: UInt64 = 0
 
     let engine = MultitrackEngine()
     private let store = ProjectStore.shared
@@ -82,8 +83,8 @@ final class StudioViewModel: ObservableObject {
         )
         if project?.id != p.id {
             peaks.removeAll()
-            mixdownURL = nil
         }
+        invalidateMixdown()
         project = p
         loadPeaks()
     }
@@ -260,6 +261,7 @@ final class StudioViewModel: ObservableObject {
                     throw error
                 }
 
+                invalidateMixdown()
                 project = updated
                 errorMessage = nil
                 loadPeaks()
@@ -458,8 +460,9 @@ final class StudioViewModel: ObservableObject {
             return
         }
 
+        invalidateMixdown()
+        let exportGeneration = mixdownGeneration
         isExportingMixdown = true
-        mixdownURL = nil
         errorMessage = nil
 
         let folder = store.audioFolder(for: snapshot.id)
@@ -477,14 +480,16 @@ final class StudioViewModel: ObservableObject {
                     )
                 }.value
 
-                guard project?.id == snapshot.id else {
+                guard project?.id == snapshot.id,
+                      mixdownGeneration == exportGeneration else {
                     try? FileManager.default.removeItem(at: destination)
                     isExportingMixdown = false
                     return
                 }
                 mixdownURL = destination
             } catch {
-                if project?.id == snapshot.id {
+                if project?.id == snapshot.id,
+                   mixdownGeneration == exportGeneration {
                     errorMessage = "خروجی میکس ناموفق بود: \(error.localizedDescription)"
                 }
             }
@@ -555,6 +560,7 @@ final class StudioViewModel: ObservableObject {
             engine.apply(p)
         }
 
+        invalidateMixdown()
         project = p
 
         if saveNow {
@@ -566,6 +572,16 @@ final class StudioViewModel: ObservableObject {
         } else {
             scheduleSave()
         }
+    }
+
+    // MARK: Mixdown invalidation
+
+    private func invalidateMixdown() {
+        mixdownGeneration &+= 1
+        if let mixdownURL {
+            try? FileManager.default.removeItem(at: mixdownURL)
+        }
+        mixdownURL = nil
     }
 
     // MARK: Autosave
