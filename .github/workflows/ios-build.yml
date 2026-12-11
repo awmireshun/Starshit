@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - 'qa/**'
 
 concurrency:
   group: starshit-ios-build-${{ github.ref }}

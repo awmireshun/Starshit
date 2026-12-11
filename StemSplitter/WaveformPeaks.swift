@@ -20,13 +20,15 @@ enum WaveformPeaks {
             throw WaveformError.bufferAllocation
         }
 
+        let expectedFrames = file.length
+        var processedFrames: AVAudioFramePosition = 0
         var peaks = [Float]()
 
         peaks.reserveCapacity(
-            Int(file.length) / binFrames + 1
+            Int(expectedFrames) / binFrames + 1
         )
 
-        while file.framePosition < file.length {
+        while file.framePosition < expectedFrames {
 
             try file.read(
                 into: buffer,
@@ -36,8 +38,10 @@ enum WaveformPeaks {
             let count = Int(buffer.frameLength)
 
             guard count > 0 else {
-                break
+                throw WaveformError.unexpectedEndOfFile
             }
+
+            processedFrames += AVAudioFramePosition(count)
 
             guard let channels = buffer.floatChannelData,
                   buffer.format.channelCount > 0 else {
@@ -74,6 +78,10 @@ enum WaveformPeaks {
             }
         }
 
+        guard processedFrames == expectedFrames else {
+            throw WaveformError.unexpectedEndOfFile
+        }
+
         return peaks
     }
 }
@@ -82,6 +90,7 @@ enum WaveformError: LocalizedError {
 
     case bufferAllocation
     case unsupportedFormat
+    case unexpectedEndOfFile
 
     var errorDescription: String? {
 
@@ -92,6 +101,9 @@ enum WaveformError: LocalizedError {
 
         case .unsupportedFormat:
             return "فرمت فایل برای محاسبه موج صدا پشتیبانی نمی‌شود."
+
+        case .unexpectedEndOfFile:
+            return "فایل صوتی هنگام محاسبهٔ شکل موج زودتر از حد انتظار تمام شد."
         }
     }
 }

@@ -9,6 +9,7 @@ final class StudioViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var mixdownURL: URL?
     @Published private(set) var isExportingMixdown = false
+    private var mixdownGeneration: UInt64 = 0
 
     let engine = MultitrackEngine()
     private let store = ProjectStore.shared
@@ -34,6 +35,7 @@ final class StudioViewModel: ObservableObject {
     // MARK: Opening projects
 
     func createProject(name: String, stemURLs: [Stem: URL]) throws {
+        try flushPendingSave()
         let p = try store.createProject(
             name: name.isEmpty ? "Untitled" : name
         )
@@ -76,21 +78,50 @@ final class StudioViewModel: ObservableObject {
     }
 
     func open(_ p: Project) throws {
+        let target: Project
+
+        if let current = project, current.id == p.id {
+            // Reopening the active project must preserve its newest in-memory edits.
+            target = current
+        } else {
+            // Always flush the current project, even if its debounce task already
+            // failed or completed, before switching away from it.
+            try flushPendingSave()
+
+            // The home-screen library is a snapshot. Reload the selected project
+            // from disk so a stale list entry can never overwrite newer saved data.
+            let projectURL = store.folder(for: p.id)
+                .appendingPathComponent("project.json")
+            target = try store.load(url: projectURL)
+        }
+
         try engine.load(
-            project: p,
-            audioFolder: store.audioFolder(for: p.id)
+            project: target,
+            audioFolder: store.audioFolder(for: target.id)
         )
-        project = p
+        if project?.id != target.id {
+            peaks.removeAll()
+        }
+        invalidateMixdown()
+        project = target
         loadPeaks()
     }
 
     func stopEverything() async {
-        if engine.isRecording,
-           let take = await engine.stopRecording() {
-            add(take: take)
+        // stopRecording() joins an in-flight finalization task as well as
+        // starting a new one. Do not leave a previous Take writing while
+        // the next song/project is being opened.
+        if engine.isRecording || engine.isFinalizingRecording {
+            _ = await engine.stopRecording()
         }
 
         engine.stop()
+    }
+
+    /// Stop transport and finalize any active Take before iOS suspends the app.
+    func prepareForBackground() async {
+        await stopEverything()
+        saveImmediately()
     }
 
     // MARK: Transport
@@ -113,9 +144,7 @@ final class StudioViewModel: ObservableObject {
         Task {
             do {
                 if engine.isRecording {
-                    if let take = await engine.stopRecording() {
-                        add(take: take)
-                    }
+                    _ = await engine.stopRecording()
                 } else {
                     try await engine.startRecording()
                 }
@@ -168,6 +197,7 @@ final class StudioViewModel: ObservableObject {
     /// Imports an audio file, normalizes it to the studio format and adds it as a new track.
     func addAudioTrack(from url: URL) {
         guard let current = project else { return }
+        let targetProjectID = current.id
         guard !engine.isRecording,
               !engine.isStartingRecording,
               !engine.isFinalizingRecording else {
@@ -202,15 +232,23 @@ final class StudioViewModel: ObservableObject {
                     try? FileManager.default.removeItem(at: normalizedURL)
                 }
 
+                // Decoding runs off the main actor. Re-read the project after
+                // the await so edits made during decoding are not overwritten.
+                guard let latest = project,
+                      latest.id == targetProjectID else {
+                    errorMessage = "پروژه هنگام پردازش فایل عوض شد؛ فایل اضافه نشد."
+                    return
+                }
+
                 let asset = try store.importAudio(
                     from: normalizedURL,
-                    projectID: current.id
+                    projectID: targetProjectID
                 )
-                let destination = store.audioFolder(for: current.id)
+                let destination = store.audioFolder(for: targetProjectID)
                     .appendingPathComponent(asset.fileName)
                 importedURL = destination
 
-                var updated = current
+                var updated = latest
                 updated.assets.append(asset)
                 updated.tracks.append(
                     Track(
@@ -227,22 +265,23 @@ final class StudioViewModel: ObservableObject {
                     )
                 )
 
-                saveTask?.cancel()
-
                 do {
                     try engine.load(
                         project: updated,
                         audioFolder: store.audioFolder(for: updated.id)
                     )
                     try store.save(updated)
+                    saveTask?.cancel()
+                    saveTask = nil
                 } catch {
                     try? engine.load(
-                        project: current,
-                        audioFolder: store.audioFolder(for: current.id)
+                        project: latest,
+                        audioFolder: store.audioFolder(for: latest.id)
                     )
                     throw error
                 }
 
+                invalidateMixdown()
                 project = updated
                 errorMessage = nil
                 loadPeaks()
@@ -399,6 +438,7 @@ final class StudioViewModel: ObservableObject {
         }
 
         current.tracks[trackIndex].clips.remove(at: clipIndex)
+        current.removeUnusedAssets()
         mutate(structural: true) { $0 = current }
         errorMessage = nil
     }
@@ -414,6 +454,7 @@ final class StudioViewModel: ObservableObject {
 
         mutate(structural: true) {
             $0.tracks.removeAll { $0.id == id }
+            $0.removeUnusedAssets()
         }
     }
 
@@ -441,8 +482,9 @@ final class StudioViewModel: ObservableObject {
             return
         }
 
+        invalidateMixdown()
+        let exportGeneration = mixdownGeneration
         isExportingMixdown = true
-        mixdownURL = nil
         errorMessage = nil
 
         let folder = store.audioFolder(for: snapshot.id)
@@ -459,9 +501,19 @@ final class StudioViewModel: ObservableObject {
                         destination: destination
                     )
                 }.value
+
+                guard project?.id == snapshot.id,
+                      mixdownGeneration == exportGeneration else {
+                    try? FileManager.default.removeItem(at: destination)
+                    isExportingMixdown = false
+                    return
+                }
                 mixdownURL = destination
             } catch {
-                errorMessage = "خروجی میکس ناموفق بود: \(error.localizedDescription)"
+                if project?.id == snapshot.id,
+                   mixdownGeneration == exportGeneration {
+                    errorMessage = "خروجی میکس ناموفق بود: \(error.localizedDescription)"
+                }
             }
             isExportingMixdown = false
         }
@@ -470,28 +522,50 @@ final class StudioViewModel: ObservableObject {
     // MARK: Internals
 
     private func add(take: RecordedTake) {
-        let count = (
-            project?.tracks.filter {
-                $0.kind == .recording
-            }.count ?? 0
-        ) + 1
+        guard var updated = project else { return }
 
-        mutate(structural: true, saveNow: true) { p in
-            p.assets.append(take.asset)
+        let count = updated.tracks.filter {
+            $0.kind == .recording
+        }.count + 1
 
-            p.tracks.append(
-                Track(
-                    name: "Take \(count)",
-                    kind: .recording,
-                    colorHex: Self.takeColors[
-                        (count - 1) % Self.takeColors.count
-                    ],
-                    clips: [take.clip]
-                )
+        updated.assets.append(take.asset)
+        updated.tracks.append(
+            Track(
+                name: "Take \(count)",
+                kind: .recording,
+                colorHex: Self.takeColors[
+                    (count - 1) % Self.takeColors.count
+                ],
+                clips: [take.clip]
             )
+        )
+
+        // Persist the finished recording before touching the live audio graph.
+        // Cancel any older debounced snapshot so it cannot overwrite this Take.
+        saveTask?.cancel()
+        saveTask = nil
+        invalidateMixdown()
+        project = updated
+
+        var messages: [String] = []
+        do {
+            try store.save(updated)
+        } catch {
+            messages.append("ذخیرهٔ فوری Take ناموفق بود: \(error.localizedDescription)")
+            scheduleSave()
+        }
+
+        do {
+            try engine.load(
+                project: updated,
+                audioFolder: store.audioFolder(for: updated.id)
+            )
+        } catch {
+            messages.append("Take ذخیره شد، اما آماده‌سازی پخش ناموفق بود: \(error.localizedDescription)")
         }
 
         loadPeaks()
+        errorMessage = messages.isEmpty ? nil : messages.joined(separator: " ")
     }
 
     private func updateTrack(
@@ -530,36 +604,97 @@ final class StudioViewModel: ObservableObject {
             engine.apply(p)
         }
 
+        invalidateMixdown()
         project = p
 
         if saveNow {
+            saveTask?.cancel()
+            saveTask = nil
             do {
                 try store.save(p)
             } catch {
                 errorMessage = "ذخیره پروژه ناموفق بود: \(error.localizedDescription). فایل صوتی روی گوشی هست."
+                scheduleSave()
             }
         } else {
             scheduleSave()
         }
     }
 
+    // MARK: Persistence
+
+    private func flushPendingSave() throws {
+        saveTask?.cancel()
+        saveTask = nil
+
+        guard let current = project else { return }
+
+        do {
+            // Save even when no debounce task is pending: the last automatic
+            // save may have failed and already cleared its task reference.
+            try store.save(current)
+        } catch {
+            errorMessage = "ذخیره پروژه پیش از جابه‌جایی ناموفق بود: \(error.localizedDescription)"
+            scheduleSave()
+            throw error
+        }
+    }
+
+    /// Synchronously persists the current project when the app is leaving foreground.
+    func saveImmediately() {
+        saveTask?.cancel()
+        saveTask = nil
+
+        guard let current = project else { return }
+
+        do {
+            try store.save(current)
+        } catch {
+            errorMessage = "ذخیره پروژه ناموفق بود: \(error.localizedDescription)"
+            scheduleSave()
+        }
+    }
+
+    // MARK: Mixdown invalidation
+
+    private func invalidateMixdown() {
+        mixdownGeneration &+= 1
+        if let mixdownURL {
+            try? FileManager.default.removeItem(at: mixdownURL)
+        }
+        mixdownURL = nil
+    }
+
     // MARK: Autosave
 
     private func scheduleSave() {
+        guard let snapshot = project else { return }
+
         saveTask?.cancel()
-
         saveTask = Task { [weak self] in
-            try? await Task.sleep(
-                nanoseconds: 600_000_000
-            )
-
-            guard !Task.isCancelled,
-                  let self,
-                  let p = self.project else {
+            do {
+                try await Task.sleep(nanoseconds: 600_000_000)
+            } catch {
                 return
             }
 
-            try? self.store.save(p)
+            guard !Task.isCancelled,
+                  let self else {
+                return
+            }
+
+            do {
+                // Capture the exact project version that triggered this save.
+                // A later project switch must not redirect this write to a
+                // different project or discard the previous project's edits.
+                try self.store.save(snapshot)
+            } catch {
+                if self.project?.id == snapshot.id {
+                    self.errorMessage = "ذخیره خودکار پروژه ناموفق بود: \(error.localizedDescription)"
+                }
+            }
+
+            self.saveTask = nil
         }
     }
 
@@ -568,7 +703,8 @@ final class StudioViewModel: ObservableObject {
     private func loadPeaks() {
         guard let p = project else { return }
 
-        let folder = store.audioFolder(for: p.id)
+        let projectID = p.id
+        let folder = store.audioFolder(for: projectID)
 
         for asset in p.assets where peaks[asset.id] == nil {
             let url = folder.appendingPathComponent(
@@ -579,9 +715,12 @@ final class StudioViewModel: ObservableObject {
             Task.detached(priority: .utility) { [weak self] in
                 do {
                     let result = try WaveformPeaks.compute(url: url)
-                    await self?.setPeaks(id, result)
+                    await self?.setPeaks(id, result, projectID: projectID)
                 } catch {
-                    await self?.setWaveformError(error.localizedDescription)
+                    await self?.setWaveformError(
+                        error.localizedDescription,
+                        projectID: projectID
+                    )
                 }
             }
         }
@@ -589,12 +728,18 @@ final class StudioViewModel: ObservableObject {
 
     private func setPeaks(
         _ id: UUID,
-        _ values: [Float]
+        _ values: [Float],
+        projectID: UUID
     ) {
+        guard project?.id == projectID,
+              project?.assets.contains(where: { $0.id == id }) == true else {
+            return
+        }
         peaks[id] = values
     }
 
-    private func setWaveformError(_ message: String) {
+    private func setWaveformError(_ message: String, projectID: UUID) {
+        guard project?.id == projectID else { return }
         errorMessage = "محاسبه شکل موج ناموفق بود: \(message)"
     }
 }

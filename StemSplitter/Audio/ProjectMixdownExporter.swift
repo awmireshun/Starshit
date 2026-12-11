@@ -110,8 +110,12 @@ enum ProjectMixdownExporter {
                         file.framePosition = sourceFrame
                         try file.read(into: input, frameCount: requestedFrames)
                         let available = Int(input.frameLength)
-                        guard available > 0 else { continue }
-    
+                        guard available == Int(requestedFrames) else {
+                            throw NSError(domain: "ProjectMixdownExporter", code: 5, userInfo: [
+                                NSLocalizedDescriptionKey: "خواندن کامل محدودهٔ صوتی یکی از کلیپ‌ها ناموفق بود."
+                            ])
+                        }
+
                         for index in 0..<available {
                             let target = destinationOffset + index
                             left[target] += inputLeft[index] * leftGain

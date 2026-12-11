@@ -15,14 +15,21 @@ final class AppViewModel: ObservableObject {
 
     @Published var phase: Phase = .idle
     @Published var lastProject: Project?
+    @Published var savedProjects: [Project] = []
 
     let studio = StudioViewModel()
 
     private var songTitle = ""
     private var isSeparating = false
+    private var operationGeneration: UInt64 = 0
 
     init() {
-        lastProject = ProjectStore.shared.lastProject()
+        refreshProjects()
+    }
+
+    func refreshProjects() {
+        savedProjects = ProjectStore.shared.allProjects()
+        lastProject = savedProjects.first
     }
 
     var isReady: Bool {
@@ -31,11 +38,19 @@ final class AppViewModel: ObservableObject {
     }
 
     func openLast() {
-        guard !isSeparating,
-              let project = lastProject else { return }
+        guard let project = lastProject else { return }
+        openProject(project)
+    }
+
+    func openProject(_ project: Project) {
+        guard !isSeparating else { return }
+
+        // Opening a project supersedes a pending "new song" transition.
+        operationGeneration &+= 1
 
         do {
             try studio.open(project)
+            refreshProjects()
             phase = .ready
         } catch {
             phase = .failed(error.localizedDescription)
@@ -45,9 +60,16 @@ final class AppViewModel: ObservableObject {
     func newSong() {
         guard !isSeparating else { return }
 
+        operationGeneration &+= 1
+        let generation = operationGeneration
+
         Task { @MainActor in
             await studio.stopEverything()
-            lastProject = ProjectStore.shared.lastProject()
+            guard operationGeneration == generation,
+                  !isSeparating else {
+                return
+            }
+            refreshProjects()
             phase = .idle
         }
     }
@@ -68,6 +90,8 @@ final class AppViewModel: ObservableObject {
     private func start(_ picked: URL) {
         guard !isSeparating else { return }
 
+        operationGeneration &+= 1
+        let generation = operationGeneration
         isSeparating = true
         phase = .working(0)
 
@@ -77,6 +101,13 @@ final class AppViewModel: ObservableObject {
 
         Task { @MainActor in
             await studio.stopEverything()
+            guard operationGeneration == generation,
+                  isSeparating else {
+                if accessed {
+                    picked.stopAccessingSecurityScopedResource()
+                }
+                return
+            }
             beginSeparation(
                 picked,
                 accessAlreadyStarted: accessed
@@ -168,7 +199,7 @@ final class AppViewModel: ObservableObject {
                 stemURLs: urls
             )
 
-            lastProject = ProjectStore.shared.lastProject()
+            refreshProjects()
             phase = .ready
 
         } catch {
@@ -192,8 +223,10 @@ final class AppViewModel: ObservableObject {
 
 struct ContentView: View {
 
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var vm = AppViewModel()
     @State private var showPicker = false
+    @State private var showProjects = false
 
     var body: some View {
         NavigationStack {
@@ -224,11 +257,21 @@ struct ContentView: View {
                             engine: vm.studio.engine
                         )
 
-                        Button("آهنگ جدید") {
-                            vm.newSong()
-                            showPicker = true
+                        HStack(spacing: 10) {
+                            Button {
+                                vm.refreshProjects()
+                                showProjects = true
+                            } label: {
+                                Label("پروژه‌ها", systemImage: "folder")
+                            }
+                            .buttonStyle(.bordered)
+
+                            Button("آهنگ جدید") {
+                                vm.newSong()
+                                showPicker = true
+                            }
+                            .buttonStyle(.bordered)
                         }
-                        .buttonStyle(.bordered)
 
                     case .failed(let message):
                         pickerCard(
@@ -249,6 +292,40 @@ struct ContentView: View {
                 allowsMultipleSelection: false
             ) {
                 vm.handlePicked($0)
+            }
+            .sheet(isPresented: $showProjects) {
+                NavigationStack {
+                    List(vm.savedProjects) { project in
+                        Button {
+                            vm.openProject(project)
+                            showProjects = false
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(project.name)
+                                    .lineLimit(1)
+                                Text("BPM \(Int(project.bpm)) · \(project.tracks.count) تراک")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .navigationTitle("پروژه‌های ذخیره‌شده")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("بستن") {
+                                showProjects = false
+                            }
+                        }
+                    }
+                }
+            }
+            .onChange(of: scenePhase) { newPhase in
+                if newPhase == .background {
+                    Task { await vm.studio.prepareForBackground() }
+                } else if newPhase == .inactive {
+                    vm.studio.saveImmediately()
+                }
             }
         }
     }
@@ -280,19 +357,39 @@ struct ContentView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
 
-            if let last = vm.lastProject {
+            if !vm.savedProjects.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("پروژه‌های ذخیره‌شده")
+                        .font(.subheadline.weight(.semibold))
 
-                Button {
-                    vm.openLast()
-                } label: {
-                    Label(
-                        "ادامه پروژه: \(last.name)",
-                        systemImage: "folder"
-                    )
-                    .frame(maxWidth: .infinity)
+                    ForEach(Array(vm.savedProjects.prefix(10))) { project in
+                        Button {
+                            vm.openProject(project)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(project.name)
+                                        .lineLimit(1)
+                                    Text("BPM \(Int(project.bpm)) · \(project.tracks.count) تراک")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if vm.savedProjects.count > 10 {
+                        Text("۱۰ پروژهٔ اخیر نمایش داده شده‌اند.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding()
