@@ -51,7 +51,7 @@ workflows:
             CODE_SIGNING_ALLOWED=NO \
             test
     artifacts:
-      - artifacts/Starshit-unsigned-app.zip
+      - artifacts/StarshitMusic-unsigned-app.zip
       - build/Build/Products/Debug-iphoneos/StarshitMusic.app/**
       - /tmp/xcodebuild_logs/*.log
 
