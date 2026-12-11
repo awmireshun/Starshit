@@ -35,6 +35,7 @@ final class StudioViewModel: ObservableObject {
     // MARK: Opening projects
 
     func createProject(name: String, stemURLs: [Stem: URL]) throws {
+        try flushPendingSave()
         let p = try store.createProject(
             name: name.isEmpty ? "Untitled" : name
         )
@@ -85,16 +86,7 @@ final class StudioViewModel: ObservableObject {
                 // edits with an older snapshot loaded from disk.
                 target = current
             } else {
-                // Flush pending edits before switching projects. If persistence
-                // fails, keep the current project open rather than lose changes.
-                saveTask?.cancel()
-                saveTask = nil
-                do {
-                    try store.save(current)
-                } catch {
-                    errorMessage = "ذخیره پروژه پیش از جابه‌جایی ناموفق بود: \\(error.localizedDescription)"
-                    throw error
-                }
+                try flushPendingSave()
                 target = p
             }
         } else {
@@ -603,6 +595,27 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    // MARK: Persistence
+
+    private func flushPendingSave() throws {
+        guard saveTask != nil else { return }
+        guard let current = project else {
+            saveTask?.cancel()
+            saveTask = nil
+            return
+        }
+
+        saveTask?.cancel()
+        saveTask = nil
+
+        do {
+            try store.save(current)
+        } catch {
+            errorMessage = "ذخیره پروژه پیش از جابه‌جایی ناموفق بود: \(error.localizedDescription)"
+            throw error
+        }
+    }
+
     // MARK: Mixdown invalidation
 
     private func invalidateMixdown() {
@@ -638,7 +651,7 @@ final class StudioViewModel: ObservableObject {
                 try self.store.save(snapshot)
             } catch {
                 if self.project?.id == snapshot.id {
-                    self.errorMessage = "ذخیره خودکار پروژه ناموفق بود: \\(error.localizedDescription)"
+                    self.errorMessage = "ذخیره خودکار پروژه ناموفق بود: \(error.localizedDescription)"
                 }
             }
 
