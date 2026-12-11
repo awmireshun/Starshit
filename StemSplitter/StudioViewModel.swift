@@ -118,6 +118,12 @@ final class StudioViewModel: ObservableObject {
         engine.stop()
     }
 
+    /// Stop transport and finalize any active Take before iOS suspends the app.
+    func prepareForBackground() async {
+        await stopEverything()
+        saveImmediately()
+    }
+
     // MARK: Transport
 
     func togglePlay() {

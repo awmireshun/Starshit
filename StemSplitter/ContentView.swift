@@ -222,6 +222,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var vm = AppViewModel()
     @State private var showPicker = false
+    @State private var showProjects = false
 
     var body: some View {
         NavigationStack {
@@ -252,11 +253,21 @@ struct ContentView: View {
                             engine: vm.studio.engine
                         )
 
-                        Button("آهنگ جدید") {
-                            vm.newSong()
-                            showPicker = true
+                        HStack(spacing: 10) {
+                            Button {
+                                vm.refreshProjects()
+                                showProjects = true
+                            } label: {
+                                Label("پروژه‌ها", systemImage: "folder")
+                            }
+                            .buttonStyle(.bordered)
+
+                            Button("آهنگ جدید") {
+                                vm.newSong()
+                                showPicker = true
+                            }
+                            .buttonStyle(.bordered)
                         }
-                        .buttonStyle(.bordered)
 
                     case .failed(let message):
                         pickerCard(
@@ -278,8 +289,37 @@ struct ContentView: View {
             ) {
                 vm.handlePicked($0)
             }
+            .sheet(isPresented: $showProjects) {
+                NavigationStack {
+                    List(vm.savedProjects) { project in
+                        Button {
+                            vm.openProject(project)
+                            showProjects = false
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(project.name)
+                                    .lineLimit(1)
+                                Text("BPM \(Int(project.bpm)) · \(project.tracks.count) تراک")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .navigationTitle("پروژه‌های ذخیره‌شده")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("بستن") {
+                                showProjects = false
+                            }
+                        }
+                    }
+                }
+            }
             .onChange(of: scenePhase) { newPhase in
-                if newPhase != .active {
+                if newPhase == .background {
+                    Task { await vm.studio.prepareForBackground() }
+                } else if newPhase == .inactive {
                     vm.studio.saveImmediately()
                 }
             }
