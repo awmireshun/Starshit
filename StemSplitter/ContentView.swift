@@ -21,6 +21,7 @@ final class AppViewModel: ObservableObject {
 
     private var songTitle = ""
     private var isSeparating = false
+    private var operationGeneration: UInt64 = 0
 
     init() {
         refreshProjects()
@@ -45,6 +46,7 @@ final class AppViewModel: ObservableObject {
         guard !isSeparating else { return }
         do {
             try studio.open(project)
+            refreshProjects()
             phase = .ready
         } catch {
             phase = .failed(error.localizedDescription)
@@ -54,8 +56,15 @@ final class AppViewModel: ObservableObject {
     func newSong() {
         guard !isSeparating else { return }
 
+        operationGeneration &+= 1
+        let generation = operationGeneration
+
         Task { @MainActor in
             await studio.stopEverything()
+            guard operationGeneration == generation,
+                  !isSeparating else {
+                return
+            }
             refreshProjects()
             phase = .idle
         }
@@ -77,6 +86,8 @@ final class AppViewModel: ObservableObject {
     private func start(_ picked: URL) {
         guard !isSeparating else { return }
 
+        operationGeneration &+= 1
+        let generation = operationGeneration
         isSeparating = true
         phase = .working(0)
 
@@ -86,6 +97,13 @@ final class AppViewModel: ObservableObject {
 
         Task { @MainActor in
             await studio.stopEverything()
+            guard operationGeneration == generation,
+                  isSeparating else {
+                if accessed {
+                    picked.stopAccessingSecurityScopedResource()
+                }
+                return
+            }
             beginSeparation(
                 picked,
                 accessAlreadyStarted: accessed
@@ -201,6 +219,7 @@ final class AppViewModel: ObservableObject {
 
 struct ContentView: View {
 
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var vm = AppViewModel()
     @State private var showPicker = false
 
@@ -258,6 +277,11 @@ struct ContentView: View {
                 allowsMultipleSelection: false
             ) {
                 vm.handlePicked($0)
+            }
+            .onChange(of: scenePhase) { newPhase in
+                if newPhase != .active {
+                    vm.studio.saveImmediately()
+                }
             }
         }
     }

@@ -77,3 +77,74 @@ struct Project: Codable, Identifiable {
             + Int64(latencyOffsetMs / 1000 * Self.sampleRate)
     }
 }
+
+// MARK: - Backward-compatible project decoding
+
+extension AudioAsset {
+    private enum CodingKeys: String, CodingKey {
+        case id, fileName, frames, isRecording, latencyFrames
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        fileName = try values.decode(String.self, forKey: .fileName)
+        frames = try values.decode(Int64.self, forKey: .frames)
+        isRecording = try values.decodeIfPresent(Bool.self, forKey: .isRecording) ?? false
+        latencyFrames = try values.decodeIfPresent(Int64.self, forKey: .latencyFrames) ?? 0
+    }
+}
+
+extension Clip {
+    private enum CodingKeys: String, CodingKey {
+        case id, assetID, startFrame, sourceOffsetFrame, lengthFrames
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        assetID = try values.decode(UUID.self, forKey: .assetID)
+        startFrame = try values.decode(Int64.self, forKey: .startFrame)
+        sourceOffsetFrame = try values.decodeIfPresent(Int64.self, forKey: .sourceOffsetFrame) ?? 0
+        lengthFrames = try values.decode(Int64.self, forKey: .lengthFrames)
+    }
+}
+
+extension Track {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, kind, colorHex, volume, pan, isMuted, isSolo, clips
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try values.decode(String.self, forKey: .name)
+        kind = try values.decodeIfPresent(Kind.self, forKey: .kind) ?? .stem
+        colorHex = try values.decodeIfPresent(UInt32.self, forKey: .colorHex) ?? 0x7B8DA6
+        volume = try values.decodeIfPresent(Float.self, forKey: .volume) ?? 1
+        pan = try values.decodeIfPresent(Float.self, forKey: .pan) ?? 0
+        isMuted = try values.decodeIfPresent(Bool.self, forKey: .isMuted) ?? false
+        isSolo = try values.decodeIfPresent(Bool.self, forKey: .isSolo) ?? false
+        clips = try values.decodeIfPresent([Clip].self, forKey: .clips) ?? []
+    }
+}
+
+extension Project {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, createdAt, bpm, beatsPerBar, masterVolume
+        case latencyOffsetMs, assets, tracks
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try values.decode(String.self, forKey: .name)
+        createdAt = try values.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        bpm = try values.decodeIfPresent(Double.self, forKey: .bpm) ?? 120
+        beatsPerBar = try values.decodeIfPresent(Int.self, forKey: .beatsPerBar) ?? 4
+        masterVolume = try values.decodeIfPresent(Float.self, forKey: .masterVolume) ?? 1
+        latencyOffsetMs = try values.decodeIfPresent(Double.self, forKey: .latencyOffsetMs) ?? 0
+        assets = try values.decodeIfPresent([AudioAsset].self, forKey: .assets) ?? []
+        tracks = try values.decodeIfPresent([Track].self, forKey: .tracks) ?? []
+    }
+}

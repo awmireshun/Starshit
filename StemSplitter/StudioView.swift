@@ -629,10 +629,41 @@ private struct ClipEditorSheet: View {
     let onSave: (Double, Double, Double) -> Void
 
     init(clip: Clip, onSave: @escaping (Double, Double, Double) -> Void) {
-        _startText = State(initialValue: String(format: "%.3f", Double(clip.startFrame) / Project.sampleRate))
-        _sourceOffsetText = State(initialValue: String(format: "%.3f", Double(clip.sourceOffsetFrame) / Project.sampleRate))
-        _lengthText = State(initialValue: String(format: "%.3f", Double(clip.lengthFrames) / Project.sampleRate))
+        _startText = State(initialValue: Self.secondsString(Double(clip.startFrame) / Project.sampleRate))
+        _sourceOffsetText = State(initialValue: Self.secondsString(Double(clip.sourceOffsetFrame) / Project.sampleRate))
+        _lengthText = State(initialValue: Self.secondsString(Double(clip.lengthFrames) / Project.sampleRate))
         self.onSave = onSave
+    }
+
+    private static func secondsString(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = .current
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.minimumFractionDigits = 3
+        formatter.maximumFractionDigits = 3
+        return formatter.string(from: NSNumber(value: value))
+            ?? String(format: "%.3f", value)
+    }
+
+    private func parseSeconds(_ text: String) -> Double? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let formatter = NumberFormatter()
+        formatter.locale = .current
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.isLenient = false
+
+        var candidate = trimmed
+        let separator = formatter.decimalSeparator ?? "."
+        if separator != ".", candidate.contains("."), !candidate.contains(separator) {
+            candidate = candidate.replacingOccurrences(of: ".", with: separator)
+        } else if separator == ".", candidate.contains(","), !candidate.contains(".") {
+            candidate = candidate.replacingOccurrences(of: ",", with: ".")
+        }
+
+        return formatter.number(from: candidate)?.doubleValue
+            ?? Double(candidate)
     }
 
     var body: some View {
@@ -660,9 +691,9 @@ private struct ClipEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("ذخیره") {
-                        guard let start = Double(startText),
-                              let source = Double(sourceOffsetText),
-                              let length = Double(lengthText),
+                        guard let start = parseSeconds(startText),
+                              let source = parseSeconds(sourceOffsetText),
+                              let length = parseSeconds(lengthText),
                               start.isFinite, source.isFinite, length.isFinite,
                               start >= 0, source >= 0, length > 0 else { return }
                         onSave(start, source, length)

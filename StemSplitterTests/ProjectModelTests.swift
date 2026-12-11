@@ -183,4 +183,53 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.assets.map(\.id), [other.id])
     }
 
+    func testLegacyProjectDecodingDefaultsFieldsAddedAfterInitialSchema() throws {
+        let json = """
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "name": "Legacy project",
+          "assets": [
+            {
+              "id": "22222222-2222-2222-2222-222222222222",
+              "fileName": "legacy.wav",
+              "frames": 44100
+            }
+          ],
+          "tracks": [
+            {
+              "id": "33333333-3333-3333-3333-333333333333",
+              "name": "Legacy track",
+              "kind": "stem",
+              "colorHex": 16711680,
+              "clips": [
+                {
+                  "id": "44444444-4444-4444-4444-444444444444",
+                  "assetID": "22222222-2222-2222-2222-222222222222",
+                  "startFrame": 0,
+                  "lengthFrames": 44100
+                }
+              ]
+            }
+          ]
+        }
+        """
+
+        let project = try JSONDecoder().decode(
+            Project.self,
+            from: Data(json.utf8)
+        )
+
+        XCTAssertEqual(project.bpm, 120)
+        XCTAssertEqual(project.beatsPerBar, 4)
+        XCTAssertEqual(project.masterVolume, 1)
+        XCTAssertEqual(project.latencyOffsetMs, 0)
+        XCTAssertEqual(project.assets[0].isRecording, false)
+        XCTAssertEqual(project.assets[0].latencyFrames, 0)
+        XCTAssertEqual(project.tracks[0].volume, 1)
+        XCTAssertEqual(project.tracks[0].pan, 0)
+        XCTAssertFalse(project.tracks[0].isMuted)
+        XCTAssertFalse(project.tracks[0].isSolo)
+        XCTAssertEqual(project.tracks[0].clips[0].sourceOffsetFrame, 0)
+    }
+
 }

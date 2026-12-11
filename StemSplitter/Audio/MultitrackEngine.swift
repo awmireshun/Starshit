@@ -92,6 +92,7 @@ final class MultitrackEngine: ObservableObject {
 
     private var recordingStartGeneration: UInt64 = 0
     private var finalizationTask: Task<RecordedTake?, Never>?
+    private var isHandlingMediaServicesReset = false
 
     var durationSeconds: Double {
         Double(project.durationFrames) / Self.sampleRate
@@ -756,7 +757,8 @@ final class MultitrackEngine: ObservableObject {
         startTimer()
     }
 
-    /// Concurrent callers share the same finalization task.
+    /// Concurrent callers share one finalization result; only the initiating
+    /// caller publishes the completed Take.
     func stopRecording() async -> RecordedTake? {
         if let existing = finalizationTask {
             return await existing.value
@@ -767,16 +769,16 @@ final class MultitrackEngine: ObservableObject {
         }
 
         let task = Task<RecordedTake?, Never> { @MainActor in
-            let take = await self.performStopRecording()
-            if let take {
-                self.onTakeFinished?(take)
-            }
-            return take
+            await self.performStopRecording()
         }
 
         finalizationTask = task
         let result = await task.value
         finalizationTask = nil
+
+        if let result, !isHandlingMediaServicesReset {
+            onTakeFinished?(result)
+        }
 
         return result
     }
@@ -1030,6 +1032,9 @@ final class MultitrackEngine: ObservableObject {
     }
 
     private func handleMediaServicesReset() async {
+        isHandlingMediaServicesReset = true
+        defer { isHandlingMediaServicesReset = false }
+
         if isStartingRecording {
             recordingStartGeneration &+= 1
             isStartingRecording = false
@@ -1037,7 +1042,9 @@ final class MultitrackEngine: ObservableObject {
 
         var finished: RecordedTake?
 
-        if isRecording || writer != nil {
+        // Include an already-running finalization task. It may have finished
+        // writing but not yet returned its Take to the initiating caller.
+        if isRecording || writer != nil || finalizationTask != nil {
             finished = await stopRecording()
         }
 
@@ -1053,13 +1060,16 @@ final class MultitrackEngine: ObservableObject {
                 try load(project: project, audioFolder: audioFolder)
             }
 
-            if finished != nil {
-                message = "سرویس صدای سیستم ریست شد؛ ضبط تا همین‌جا ذخیره شد. دوباره پخش یا ضبط کن."
-            } else {
-                message = "سرویس صدای سیستم ریست شد. گراف صدا بازسازی شد؛ دوباره پخش یا ضبط کن."
-            }
+            message = finished != nil
+                ? "سرویس صدای سیستم ریست شد؛ ضبط تا همین‌جا ذخیره شد. دوباره پخش یا ضبط کن."
+                : "سرویس صدای سیستم ریست شد. گراف صدا بازسازی شد؛ دوباره پخش یا ضبط کن."
         } catch {
             message = "سرویس صدای سیستم ریست شد و بازیابی ناموفق بود: \(error.localizedDescription)"
+        }
+
+        // Publish the Take only after the audio graph has been rebuilt.
+        if let finished {
+            onTakeFinished?(finished)
         }
     }
 

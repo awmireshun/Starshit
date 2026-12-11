@@ -80,17 +80,19 @@ final class StudioViewModel: ObservableObject {
     func open(_ p: Project) throws {
         let target: Project
 
-        if let current = project {
-            if current.id == p.id {
-                // Reopening the same project should not replace newer in-memory
-                // edits with an older snapshot loaded from disk.
-                target = current
-            } else {
-                try flushPendingSave()
-                target = p
-            }
+        if let current = project, current.id == p.id {
+            // Reopening the active project must preserve its newest in-memory edits.
+            target = current
         } else {
-            target = p
+            // Always flush the current project, even if its debounce task already
+            // failed or completed, before switching away from it.
+            try flushPendingSave()
+
+            // The home-screen library is a snapshot. Reload the selected project
+            // from disk so a stale list entry can never overwrite newer saved data.
+            let projectURL = store.folder(for: p.id)
+                .appendingPathComponent("project.json")
+            target = try store.load(url: projectURL)
         }
 
         try engine.load(
@@ -514,28 +516,48 @@ final class StudioViewModel: ObservableObject {
     // MARK: Internals
 
     private func add(take: RecordedTake) {
-        let count = (
-            project?.tracks.filter {
-                $0.kind == .recording
-            }.count ?? 0
-        ) + 1
+        guard var updated = project else { return }
 
-        mutate(structural: true, saveNow: true) { p in
-            p.assets.append(take.asset)
+        let count = updated.tracks.filter {
+            $0.kind == .recording
+        }.count + 1
 
-            p.tracks.append(
-                Track(
-                    name: "Take \(count)",
-                    kind: .recording,
-                    colorHex: Self.takeColors[
-                        (count - 1) % Self.takeColors.count
-                    ],
-                    clips: [take.clip]
-                )
+        updated.assets.append(take.asset)
+        updated.tracks.append(
+            Track(
+                name: "Take \(count)",
+                kind: .recording,
+                colorHex: Self.takeColors[
+                    (count - 1) % Self.takeColors.count
+                ],
+                clips: [take.clip]
             )
+        )
+
+        // Persist the finished recording before touching the live audio graph.
+        // A temporary audio-session failure must not discard an otherwise valid Take.
+        invalidateMixdown()
+        project = updated
+
+        var messages: [String] = []
+        do {
+            try store.save(updated)
+        } catch {
+            messages.append("ذخیرهٔ فوری Take ناموفق بود: \(error.localizedDescription)")
+            scheduleSave()
+        }
+
+        do {
+            try engine.load(
+                project: updated,
+                audioFolder: store.audioFolder(for: updated.id)
+            )
+        } catch {
+            messages.append("Take ذخیره شد، اما آماده‌سازی پخش ناموفق بود: \(error.localizedDescription)")
         }
 
         loadPeaks()
+        errorMessage = messages.isEmpty ? nil : messages.joined(separator: " ")
     }
 
     private func updateTrack(
@@ -594,22 +616,34 @@ final class StudioViewModel: ObservableObject {
     // MARK: Persistence
 
     private func flushPendingSave() throws {
-        guard saveTask != nil else { return }
-        guard let current = project else {
-            saveTask?.cancel()
-            saveTask = nil
-            return
-        }
-
         saveTask?.cancel()
         saveTask = nil
 
+        guard let current = project else { return }
+
         do {
+            // Save even when no debounce task is pending: the last automatic
+            // save may have failed and already cleared its task reference.
             try store.save(current)
         } catch {
             errorMessage = "ذخیره پروژه پیش از جابه‌جایی ناموفق بود: \(error.localizedDescription)"
             scheduleSave()
             throw error
+        }
+    }
+
+    /// Synchronously persists the current project when the app is leaving foreground.
+    func saveImmediately() {
+        saveTask?.cancel()
+        saveTask = nil
+
+        guard let current = project else { return }
+
+        do {
+            try store.save(current)
+        } catch {
+            errorMessage = "ذخیره پروژه ناموفق بود: \(error.localizedDescription)"
+            scheduleSave()
         }
     }
 
